@@ -1,6 +1,10 @@
 import { goods, icons, colors, tech, branches, buildings, recipes, researchCost, weapons, story, quests, regions, enemies } from './data.js';
 import { clamp, dist, snap, region } from './world.js';
 import { drawMap } from './render.js';
+import {extra,preview,createForm,links,extraPanel,roster,workshop,compare,destinations,preferences,skillKeys} from './expansion-ui.js'
+import {classes,gear,guns} from './operators.js'
+import {chassis,mount} from './vehicles.js'
+import {zones} from './frontier.js'
 import { icon } from './icons.js';
 export const $ = id => document.getElementById(id);
 export const tabs = {
@@ -33,7 +37,7 @@ const escapes = {
 };
 const escape = s => s.replace(/[<>&"]/g, x => escapes[x]);
 export const clock = n => Math.floor(Math.max(0, n) / 60) + ':' + String(Math.floor(Math.max(0, n) % 60)).padStart(2, '0');
-const controls = [['W A S D', 'Move'], ['Shift / Alt', 'Sprint / Walk'], ['Space', 'Dodge in movement direction'], ['Mouse / Left click', 'Aim / Fire or swing'], ['Right click', 'EMP burst · 32 energy'], ['1 – 5', 'Equip weapon'], ['H / F', 'Medkit / Power cell'], ['Q', 'Orbital strike after research'], ['E', 'Mine, talk, activate, manage'], ['B / Left click', 'Choose structure / Place'], ['Right click / Esc', 'Cancel placement'], ['I / C / T', 'Arsenal / Craft / Research'], ['J / M', 'Missions / World map'], ['Wheel', 'Camera zoom'], ['Esc', 'Back / Pause'], ['F3', 'Performance monitor']];
+const controls = [['W A S D', 'Move'], ['Shift / Alt', 'Sprint / Walk'], ['Space', 'Dodge in movement direction'], ['Mouse / Left click', 'Aim / Fire or swing'], ['Right click', 'EMP burst · 32 energy'], ['1 – 5', 'Equip weapon'], ['H / F', 'Medkit / Power cell'], ['Q', 'Orbital strike after research'], ['E', 'Mine, talk, activate, manage'], ['B / Left click', 'Choose structure / Place'], ['Right click / Esc', 'Cancel placement'], ['I / C / T', 'Arsenal / Craft / Research'], ['J / M', 'Missions / World map'], ['Z / X / L / U','Class skills / ultimate'],['K / O / P','Skills / Garage / Factions'],['V / N / Y','Board or exit / Mine / Execute'],['G / R','Hold and release to charge / Reload'],['Wheel', 'Camera zoom'], ['Esc', 'Back / Pause'], ['F3', 'Performance monitor']];
 function manual() {
   return `<div class="grid"><div><h3 class="cyan">Commander briefing</h3>
  <p>2189. The machine uprising silenced every city. Your command center is the last working uplink. Rebuild the grid and reclaim the frontier.</p>
@@ -50,7 +54,7 @@ export function home(saved, settings) {
   $('home').hidden = false;
   $('hud').hidden = true;
   $('overlay').hidden = true;
-  $('menu').innerHTML = [['new', 'New game', 'play'], ['continue', 'Continue', 'resume'], ['arena','Multiplayer','aim'], ['settings', 'Settings', 'settings'], ['manual', 'Field manual', 'book']].map(([k, t, img]) => {
+  $('menu').innerHTML = [['new', 'New game', 'play'], ['continue', 'Continue', 'resume'], ['roster','Characters','bot'], ['arena','Multiplayer','aim'], ['settings', 'Settings', 'settings'], ['manual', 'Field manual', 'book']].map(([k, t, img]) => {
     const lock = k === 'continue' && !saved;
     return `<button data-act="${k}" ${lock ? 'disabled title="No saved campaign"' : ''} class="${k === (saved ? 'continue' : 'new') ? 'chosen' : ''}">${icon(img)}${t}${lock ? icon('lock', 'lock') : icon('arrow', 'arrows')}</button>`;
   }).join('');
@@ -65,7 +69,7 @@ export function notify(msg) {
   setTimeout(() => line.remove(), 3400);
 }
 function settingsMenu(settings) {
-  return [['music', 'Music volume'], ['sfx', 'Effects volume'], ['mute', 'Mute all audio'], ['motion', 'Camera shake and motion'], ['contrast', 'High contrast HUD'], ['tutorial', 'Contextual hints'], ['debug', 'Performance monitor']].map(([id, name], i) => `<label class="row">${name}<input data-option="${id}" ${i < 2 ? 'type="range" min="0" max="100" value="' + settings[id] + '"' : 'type="checkbox" ' + (settings[id] ? 'checked' : '')}></label>`).join('') + '<div class="actions">' + btn('full', 'Fullscreen') + btn('close', 'Done', 'primary') + '</div>';
+  return preferences(settings)+[['music', 'Music volume'], ['sfx', 'Effects volume'], ['mute', 'Mute all audio'], ['motion', 'Camera shake and motion'], ['contrast', 'High contrast HUD'], ['tutorial', 'Contextual hints'], ['debug', 'Performance monitor']].map(([id, name], i) => `<label class="row">${name}<input data-option="${id}" ${i < 2 ? 'type="range" min="0" max="100" value="' + settings[id] + '"' : 'type="checkbox" ' + (settings[id] ? 'checked' : '')}></label>`).join('') + '<div class="actions">' + btn('full', 'Fullscreen') + btn('close', 'Done', 'primary') + '</div>';
 }
 function newMenu(saved) {
   return `<span class="label">Earth &nbsp; // &nbsp; 2189</span><p>Machines have taken the cities. Salvage the ruins, fortify your settlement and reclaim the network.</p>
@@ -73,7 +77,7 @@ function newMenu(saved) {
  <label class="row">Difficulty<select id="difficulty"><option value="0">Explorer</option><option selected value="1">Commander</option><option value="2">Veteran</option></select></label>
  <label class="row">World seed<input type="text" id="seed" spellcheck="false" maxlength="32" value="NG-${Math.floor(10000 + Math.random() * 90000)}"></label>
  <p>Campaign ends with a network reboot. Survival ends after ten minutes of escalating raids. Free play follows either victory.</p>
- ${saved ? '<p class="pink">Deployment replaces the current save.</p>' : ''}
+ <small>Deployment creates a separate character slot.</small>
  <div class="actions">${btn('close', 'Back')}${btn('start', 'Deploy ' + icon('arrow'), 'primary')}</div>`;
 }
 const counts = s => s.stock.map((n, i) => `<span title="${goods[i]}" style="--t:${colors[i]}">${icon(icons[i])}${n}</span>`).join('');
@@ -116,9 +120,9 @@ function localMenu(id, g, b) {
     case 'inventory':
       return `<h3>Level ${p.level} · ${p.xp} / ${p.level * 80} XP</h3>
  <p>Armor Mk ${p.armor} &nbsp; / &nbsp; Tuning Mk ${p.tune} &nbsp; / &nbsp; Shield Mk ${p.coil} &nbsp; / &nbsp; ${g.drones} escort drones</p>
- <div class="grid">${p.weapons.map(i => {
+ ${workshop(s)}<div class="grid">${p.weapons.map(i => {
         const [name, dmg, delay, n, rarity, desc] = weapons[i];
-        return `<button class="card ${i === p.weapon ? 'online' : ''}" data-act="equip:${i}"><div class="bar"><span class="label">${rarity}</span><kbd>${i + 1}</kbd></div><strong>${name}</strong><small>${desc}</small><small>${dmg} base DMG · ${(1 / delay).toFixed(1)}/s · ${n} energy</small><span class="label">${i === p.weapon ? 'Equipped' : 'Equip'}</span></button>`;
+        return `<button class="card ${i === p.weapon ? 'online' : ''}" data-act="equip:${i}"><div class="bar"><span class="label">${rarity}</span><kbd>${i<5?i+1:'Mk '+gear(s,i).rank}</kbd></div><strong>${name}</strong><small>${desc}</small><small>${dmg} base DMG · ${(1 / delay).toFixed(1)}/s · ${n} energy</small>${compare(s,i)}<span class="label">${i === p.weapon ? 'Equipped' : 'Equip'}</span></button>`;
       }).join('')}</div>
  <p>Pack &nbsp; ${p.med + p.cell} / ${g.pack} &nbsp; · &nbsp; Storage limit ${g.cap} per resource</p>
  <div class="actions">${btn('med', 'H · Medkit ×' + p.med, '', !p.med || p.hp === p.maxHp)}${btn('cell', 'F · Cell ×' + p.cell, '', !p.cell || p.energy === p.maxEnergy)}</div>
@@ -144,20 +148,21 @@ function localMenu(id, g, b) {
  <p>Achievements · ${s.badges.join(' / ') || 'None unlocked'}</p>`;
     case 'map':
       return `<div class="bar"><span class="label">Seed ${escape(s.seed)} &nbsp; / &nbsp; ${s.metrics.regions} regions</span>${btn('unmark', 'Clear waypoint', '', !s.mark)}</div>
- <p>Click to plot a waypoint. Cyan marks allies and trade. Red marks threats. Gold marks signals.</p><canvas id="atlas" width="1024" height="1024"></canvas>`;
+ <p>Click to plot a waypoint. Cyan marks allies and trade. Red marks threats. Gold marks signals.</p><canvas id="atlas" width="1024" height="1024"></canvas>${destinations(s)}`;
   }
 }
 export function panel(id, g, b, settings, saved, refresh = false) {
   const modal = $('overlay'),
     scroll = refresh ? modal.querySelector('.content')?.scrollTop : 0;
-  const title = tabs[id]?.[0] || label[id];
-  const inner = id === 'settings' ? settingsMenu(settings) : id === 'new' ? newMenu(saved) : id === 'manual' ? manual() : localMenu(id, g, b);
-  modal.innerHTML = `<div class="panel ${tabs[id] || id === 'manual' ? '' : 'narrow'}" role="dialog" aria-label="${title}">
+  const title = tabs[id]?.[0] || label[id]||extra[id];
+  const inner = id === 'settings' ? settingsMenu(settings) : id==='new'?createForm(newMenu(false)):id==='roster'?roster(b):id==='manual'?manual():extra[id]||id==='trade'?extraPanel(id,g,b):localMenu(id,g,b);
+  modal.innerHTML = `<div class="panel ${tabs[id] || extra[id] || ['manual','trade','new'].includes(id) ? '' : 'narrow'}" role="dialog" aria-label="${title}">
  <div class="title"><h2>${title}</h2>${id === 'death' ? '' : square('close', 'Close', 'close')}</div>
  ${tabs[id] ? '<div class="tabs">' + Object.entries(tabs).map(([k, [name, letter]]) => btn(k, letter + ' · ' + name, k === id ? 'active' : '')).join('') + '</div><div class="stock" style="position:static;transform:none;padding:10px">' + counts(g.s) + '</div>' : ''}
- <div class="content">${inner}</div></div>`;
+ <div class="content">${g&&(tabs[id]||extra[id])?links():''}${inner}</div></div>`;
   modal.hidden = false;
   if (scroll) modal.querySelector('.content').scrollTop = scroll;
+  if(id==='new')preview()
   if (id === 'map') drawMap($('atlas'), g, true);
 }
 export function createHud() {
@@ -174,7 +179,7 @@ export function createHud() {
     ...tabs,
     pause: ['Pause', 'Esc', 'pause']
   }).map(([k, [text, l, img]]) => `<button title="${text} [${l}]" aria-label="${text}" data-act="${k}">${icon(img)}<small>${l}</small></button>`).join('')}</div>
- <div class="gun"><span class="label" id="weapon"></span><div class="detail" id="abilities"></div></div>
+ <div class="gun"><span class="label" id="weapon"></span><div class="detail" id="abilities"></div><div class="detail cyan" id="skills"></div></div>
  <div class="tip" id="tip" hidden></div><div class="boss" id="boss" hidden></div><div class="debug" id="debug" hidden></div>`;
 }
 export function updateHud(g, settings, plan, aim, fps) {
@@ -185,7 +190,7 @@ export function updateHud(g, settings, plan, aim, fps) {
   const write = (id, v) => {
     if ($(id).textContent !== v) $(id).textContent = v;
   };
-  write('level', 'LV ' + p.level + '  //  Cmdr');
+  write('level', 'LV ' + p.level + '  //  '+classes[s.v2.look.cls][0]);
   write('xp', p.xp + ' / ' + p.level * 80 + ' XP');
   [p.hp, p.shield, p.stamina, p.energy].forEach((v, i) => {
     $('stat' + i).style.width = clamp(v / [p.maxHp, p.maxShield, 100, p.maxEnergy][i] * 100, 0, 100) + '%';
@@ -204,6 +209,13 @@ export function updateHud(g, settings, plan, aim, fps) {
   write('raid', s.raid ? '⚠ Raid in progress' : !s.base.some(b => !b.type) ? 'Core lost · Rebuild with B' : 'Raid ' + clock(s.nextRaid - s.time) + '  ·  Grid ' + g.demand + '/' + g.power + ' MW');
   write('weapon', p.weapon + 1 + '  /  ' + weapons[p.weapon][0]);
   write('abilities', 'H ×' + p.med + '   ·   EMP ' + (p.emp > 0 ? Math.ceil(p.emp) + 's' : p.energy < 32 ? 'low' : 'ready') + (g.has(3) ? ' · Q ' + Math.ceil(p.orb) + 's' : ''));
+  const v=s.v2,a=gear(s,p.weapon),f=mount(s)
+  if(v.route){
+   write('goal',zones[v.route.id][0])
+   write('task',v.route.keys.length?v.route.keys[0].name+' · '+v.route.keys.length+' left':'Eliminate the guardian')
+  }
+  write('weapon',f?chassis[f.type][0]+' · '+Math.ceil(f.hp)+' HP · '+Math.ceil(f.fuel)+' EN':weapons[p.weapon][0]+'  /  '+(v.reload>0?'Reloading':v.charge?'Charge '+Math.round(v.charge/1.4*100)+'%':p.weapon===1?'Combo ×'+(v.combo+1):a.mag+' · '+(p.weapon?v.ammo[guns[p.weapon][1]]:'∞')))
+  write('skills',f?'V Exit · O Garage':skillKeys.map((key,i)=>key+' '+(v.cool[i]>0?Math.ceil(v.cool[i]):'●')).join('  ')+' · K Skills')
   const o = g.nearby();
   let msg = '';
   if (plan != null) msg = buildings[plan][0] + ' · ' + (g.valid(plan, snap(aim.x), snap(aim.y)) || 'Click to place') + ' · Esc to cancel';else if (o) msg = '[E] ' + (o.kind === 'node' ? 'Mine ' + goods[o.type] : o.kind === 'building' ? !o.type && s.stage === 6 ? s.metrics.defenses ? 'Reboot network' : 'Defend Haven' : 'Manage ' + buildings[o.type][0] : o.name);else if (settings.tutorial && s.time < 16 && s.stage === 0) msg = 'WASD Move  ·  E Salvage  ·  Left click Fire  ·  Space Dodge';else if (settings.tutorial && s.stage > 0 && s.stage < 4 && s.time < 50) msg = 'B Build  ·  E Manage  ·  T Research  ·  J Contracts';else if (s.event) msg = 'Supply pod · ' + clock(s.event.end - s.time) + ' remaining';
@@ -213,5 +225,5 @@ export function updateHud(g, settings, plan, aim, fps) {
   $('boss').hidden = !boss;
   if (boss) $('boss').innerHTML = `${enemies[boss.type][0]} &nbsp; // &nbsp; PHASE 0${boss.phase}<div class="health"><b style="width:${100 * boss.hp / boss.max}%"></b></div>`;
   $('debug').hidden = !settings.debug;
-  if (settings.debug) write('debug', Math.round(fps) + ' FPS · ' + s.bots.length + ' bots · ' + g.shots.length + ' shots\n' + g.world.chunks.size + ' chunks · ' + clock(s.time) + '\nX ' + Math.round(p.x) + '  Y ' + Math.round(p.y));
+  if (settings.debug) write('debug', Math.round(fps) + ' FPS · '+(1000/fps).toFixed(1)+' ms · 60 Hz\\n'.replace('\\n','\n') + (g.active?.length||0) + ' active · ' + g.shots.length + ' shots\n' + g.world.chunks.size + ' chunks · ' + clock(s.time) + '\nX ' + Math.round(p.x) + '  Y ' + Math.round(p.y));
 }

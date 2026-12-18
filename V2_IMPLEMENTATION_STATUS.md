@@ -15,3 +15,5 @@ The existing 60 Hz campaign depends on one global commander, object mixins, posi
 00 Tested. Steel Reserve now counts accepted metal from enemy drops, wrecks, supplies, caches and deposits. Campaign and survival passed. 04–05 In Progress. WebSocket streams and shared match rules in server/, online.js and src/arena.js. First co-op test found two spawns behind cover, now excluded. UI integration next.
 
 04–05 Implemented. Client integration in src/multiplayer.js and src/render.js. Node tests 20/20 passing, including entry into offline Duel and four multiplayer rule/stream tests. Real browser connections and LAN tests remain blocked.
+
+02, 03, 06–12 In Progress. Simulation and DOM integration passing 27/27 tests. src/operators.js, saves.js, frontier.js, vehicles.js and expansion-ui.js extend the campaign and survival modes. All class skills, gear profiles, vehicle supply and damage, reputation, territory, rail travel and three expedition objectives exercised by tests/expansion.test.js. Fixed negative health on execution. Remaining work includes visual and audio integration, validation of expanded menus and larger stress loads.

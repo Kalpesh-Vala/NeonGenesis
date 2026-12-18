@@ -1,5 +1,8 @@
 import { enemies, weapons, sites, buildings } from './data.js';
+import {classes,buff,maintain,prepareShot} from './operators.js'
 import { dist, clamp, region } from './world.js';
+import {bossReward,tactics} from './frontier.js'
+import {drive,mount,mountedShot,impact} from './vehicles.js'
 const tau = Math.PI * 2;
 const angle = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
 const nearest = (list, p, limit, allowed) => {
@@ -45,9 +48,10 @@ export const combat = {
     };
   },
   spawn(type, x, y, extra) {
-    if (this.s.bots.length >= 330 && type < 5 && !extra?.raid) return;
+    if (this.s.bots.length >= 600 && type < 5 && !extra?.raid) return;
     const stats = enemies[type],
       hp = Math.round(stats[1] * (.62 + .38 * this.difficulty));
+    if(type>=5)this.intro={name:stats[0],until:this.s.time+2.6,color:stats[8]}
     this.s.bots.push({
       x,
       y,
@@ -101,11 +105,11 @@ export const combat = {
     this.burst(o.x, o.y, color, 20);
     this.effect(o.x, o.y, color, 'ring', .38, r);
     if (dist(o, this.s.p) < 620) {
-      this.sound('boom');
+      this.sound('boom',0,(o.x-this.s.p.x)/620);
       this.shake = Math.max(this.shake, 5);
     }
   },
-  hurt(n, a = this.s.p) {
+  hurt(n, a = this.s.p, from) {
     const {
         s
       } = this,
@@ -125,6 +129,8 @@ export const combat = {
       return;
     }
     if (p.immune > 0) return;
+    if(mount(s))return impact(this,n)
+    if(from!=null&&Math.cos(from-p.angle)>.35)n*=buff(s,'guard')?.18:s.v2?.look.cls===0?.7:1;
     p.lastHit = s.time;
     n *= this.has(4) ? .82 : 1;
     const absorb = Math.min(p.shield, n);
@@ -139,17 +145,19 @@ export const combat = {
     const {
       s
     } = this;
-    e.hp -= Math.round(n);
+    e.hp = Math.max(0,e.hp-Math.round(n));
     e.hit = .095;
     e.alert = 6;
     this.effect(e.x, e.y - e.r, critical ? '#ffcb51' : '#fff', 'text', .63, critical ? 19 : 14, 0, -44, Math.round(n) + (critical ? '!' : ''));
     this.burst(e.x, e.y, enemies[e.type][8], 3);
-    if (e.hp > 0) return;
+    if (e.hp > 0 || e.decoy) return;
     this.explode(e, e.r * 2, '#ff793e');
     this.xp(e.type >= 5 ? 280 : e.type === 1 ? 24 : 13);
     s.metrics.kills++;
+    if(s.v2){s.v2.classXP+=3;if(s.v2.look.cls===5)s.p.hp=Math.min(s.p.maxHp,s.p.hp+4)}
     if (e.origin) s.spawns[e.origin] = s.time + 150;
-    if (e.type >= 5) {
+    if(e.type>=7)bossReward(this,e)
+    else if (e.type >= 5) {
       if (e.type === 5) s.archon = true;else s.metrics.warden++;
       s.found['done' + sites[e.type === 5 ? 3 : 4].name] = true;
       this.give([45, 20, 8, 14, 7, 5]);
@@ -204,7 +212,7 @@ export const combat = {
       origin,
       angle: dir
     });
-    this.shots.push(b);
+    this.shots.push(b);return b;
   },
   attack() {
     const {
@@ -213,12 +221,15 @@ export const combat = {
       p = s.p,
       w = p.weapon,
       [, n, cd, cost] = weapons[w];
+    if(mount(s))return mountedShot(this)
     if (p.cd > 0 || p.energy < cost) return;
+    const shot=s.v2?prepareShot(this):null
+    if(s.v2&&!shot)return
     p.cd = cd;
     p.energy -= cost;
     const crit = this.rand() < .08 + (w === 4 ? .16 : 0) + .15 * this.has(2);
-    const damage = n * (1 + p.tune * .1 + (p.level - 1) * .04 + .2 * this.has(0)) * (crit ? 2 : 1);
-    this.sound(w === 1 ? 'slash' : 'gun');
+    const damage = n * (1 + p.tune * .1 + (p.level - 1) * .04 + .2 * this.has(0)) * (crit ? 2 : 1)*(shot?.factor||1);
+    this.sound(w === 1 ? 'slash' : 'gun',w);
     if (w === 1) {
       this.effect(p.x, p.y, '#39ffef', 'slash', .2, 100, 0, 0, p.angle);
       for (const e of s.bots) if (dist(e, p) < 100 + e.r && Math.cos(angle(p, e) - p.angle) > .08 && this.world.clear(p, e)) {
@@ -226,9 +237,10 @@ export const combat = {
         p.energy = Math.min(p.maxEnergy, p.energy + 6);
       }
     } else {
-      for (let i = 0; i < (w === 2 ? 7 : 1); i++) {
-        this.fire(p, p.angle + (w === 2 ? (i - 3) * .078 : 0), [830, 0, 670, 640, 1180][w], damage, w === 3 ? '#db64ff' : crit ? '#ffc558' : '#38fafa', false, w === 3);
-        this.shots.at(-1).crit = crit;
+      const count=shot?.count??(w===2?7:1)
+      for (let i = 0; i < count; i++) {
+        const b=this.fire(p,(shot?.dir??p.angle)+(i-(count-1)/2)*(shot?.scatter??.078),shot?.speed??[830,0,670,640,1180][w],damage,shot?.blast||w===3?'#db64ff':crit?'#ffc558':'#38fafa',false,shot?.blast??(w===3));
+        if(b)b.crit=crit;
       }
       this.shake = Math.max(this.shake, w === 0 ? 1.5 : 3);
       this.burst(p.x + Math.cos(p.angle) * 30, p.y + Math.sin(p.angle) * 30, '#67fffb', 4);
@@ -240,11 +252,14 @@ export const combat = {
         s
       } = this,
       p = s.p;
+    maintain(this,dt)
     for (const k of ['cd', 'immune', 'emp', 'orb', 'dodge']) p[k] = Math.max(0, p[k] - dt);
     if (input.aim) {
       this.aim = input.aim;
       p.angle = angle(p, input.aim);
     }
+    if(mount(s))drive(this,input,dt)
+    else{
     let dx = input.dx || 0,
       dy = input.dy || 0,
       m = Math.hypot(dx, dy),
@@ -256,13 +271,20 @@ export const combat = {
     if (input.dodge && p.dodge <= 0 && p.stamina >= (this.has(7) ? 12 : 24)) {
       p.stamina -= this.has(7) ? 12 : 24;
       p.immune = .32;
-      p.dodge = .2;
+      p.dodge = s.v2?.look.cls===1?.29:.2;
       p.dx = m ? dx : Math.cos(p.angle);
       p.dy = m ? dy : Math.sin(p.angle);
       this.sound('slash');
     }
     input.dodge = false;
     let speed = (input.walk ? 85 : sprint ? 293 : 184) * (this.has(9) ? 1.15 : 1);
+    if(s.v2){
+     speed*=classes[s.v2.look.cls][5]*(buff(s,'haste')?1.5:1)
+     if(buff(s,'haste'))sprint=false
+     p.motion=m?(input.walk?1:sprint?3:2):0
+     if(m)p.heading=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*Math.PI/4
+     if(input.charge)s.v2.charge=Math.min(1.4,s.v2.charge+dt)
+    }
     if (p.dodge > 0) {
       dx = p.dx;
       dy = p.dy;
@@ -276,10 +298,12 @@ export const combat = {
       if (Math.floor(p.walk / Math.PI) > step) this.sound('step');
     }
     p.stamina = clamp(p.stamina + (sprint ? -21 : 15) * dt, 0, 100);
+    if (input.attack&&!input.charge) this.attack()
+    }
     p.energy = Math.min(p.maxEnergy, p.energy + (this.has(18) ? 12 : 7.5) * dt);
     if (s.time - p.lastHit > 4) p.shield = Math.min(p.maxShield, p.shield + dt * (s.weather === 3 ? 3 : 9));
     if (this.has(6)) p.hp = Math.min(p.maxHp, p.hp + dt * 2);
-    if (input.attack) this.attack();
+    
     if (region(p.x, p.y) === 2 && this.world.near.some(o => o.kind === 'hazard' && dist(p, o) < 55)) this.hurt(16 * dt);
     for (let i = s.loot.length - 1; i >= 0; i--) {
       const o = s.loot[i],
@@ -312,8 +336,16 @@ export const combat = {
     e.repath -= dt;
     e.alert -= dt;
     e.scan -= dt;
-    if (e.stun > 0) return;
+    if(e.hacked>0){
+     e.hacked-=dt
+     if(e.cd<=0){
+      const other=nearest(this.active,e,480,o=>o!==e&&o.hp>0)
+      if(other){this.fire(e,angle(e,other),560,39,'#7eff93');e.cd=.35}
+     }
+    }
+    if (e.stun > 0||e.hacked>0) return;
     if (boss) {
+      tactics(this,e,dt)
       const phase = e.hp < e.max * .32 ? 3 : e.hp < e.max * .68 ? 2 : 1;
       if (e.phase < phase) {
         e.phase = phase;
@@ -330,7 +362,7 @@ export const combat = {
     if (e.scan <= 0) {
       e.scan = .18;
       const range = stats[4] * (this.night ? 1.26 : 1) * (s.weather === 2 ? .67 : 1);
-      if (d < range && world.clear(e, p)) {
+      if (d < range && !buff(s,'cloak') && world.clear(e, p)) {
         if (e.alert <= 0) {
           if (d < 425) this.sound('alert');
           for (const ally of s.bots) if (dist(e, ally) < 240) ally.alert = 4;
@@ -345,7 +377,7 @@ export const combat = {
         e.alert = 5;
       }
     }
-    let target = e.alert > 0 && d < (e.raid ? 220 : 820) ? p : null;
+    let target = !buff(s,'cloak')&&e.alert > 0 && d < (e.raid ? 220 : 820) ? p : null;
     if (!target && !boss) target = nearest(s.base, e, e.raid ? Infinity : 330);
     if (!target && e.raid && s.mode === 'survival') target = p;
     if (!target) {
@@ -364,6 +396,22 @@ export const combat = {
     const clear = world.clear(e, target);
     e.angle = dir;
     let move = stats[2] * dt * (e.slow > 0 ? .48 : 1) * (this.night ? 1.12 : 1);
+    if(s.v2&&!boss&&target===p){
+      // Counter repeated long-range fire by approaching on alternating flanks.
+      const v=s.v2,pressure=Math.min(.45,v.mastery[p.weapon]/160)
+      if(v.look.cls===3||p.weapon===1)range*=p.weapon===1?1.22:.88
+      if(e.hp<e.max*.27&&e.cd>.25&&d<360){
+        e.state='regroup'
+        if(!e.cover||e.cover.until<s.time){
+         const wall=nearest(world.near,e,230,o=>o.solid&&!s.broken[o.id]&&dist(o,p)>d)
+         e.cover={...(wall?{x:wall.x+Math.cos(dir+Math.PI)*64,y:wall.y+Math.sin(dir+Math.PI)*64}:e.home),until:s.time+2}
+        }
+        const a=angle(e,e.cover)
+        world.move(e,Math.cos(a)*move,Math.sin(a)*move,e.r)
+        return
+      }
+      if(clear&&len>=range&&len<570)dir+=(e.seed<Math.PI?-1:1)*(.28+pressure)
+    }
     if (clear && len < range) {
       const melee = t === 3 || t === 4;
       if (!melee && len < range * .63 && !e.raid && !boss) {
@@ -376,7 +424,7 @@ export const combat = {
       }
       if (e.cd <= 0) {
         const n = stats[6] * this.difficulty;
-        if (melee) this.hurt(n, target);else {
+        if (melee) this.hurt(n, target,e.angle+Math.PI);else {
           const spread = boss ? e.phase * 2 - 1 : t === 1 ? 1 : 0;
           for (let j = -spread; j <= spread; j++) this.fire(e, e.angle + j * .16, t === 2 ? 535 : 245 + e.phase * 26, n, stats[8], true);
           if (boss && e.phase === 3) for (let j = 0; j < 14; j++) this.fire(e, s.time + j * tau / 14, 188, n * .68, '#fa4a88', true);
@@ -405,7 +453,7 @@ export const combat = {
       }
       e.repath = Math.min(e.repath, .15);
     }
-    for (const other of this.active) if (e !== other && Math.abs(other.x - e.x) < e.r + other.r) {
+    for (const other of this.neighbors(e)) if (e !== other && Math.abs(other.x - e.x) < e.r + other.r) {
       const gap = dist(e, other);
       if (gap < e.r + other.r) {
         const a = gap ? angle(other, e) : e.seed;
@@ -433,18 +481,18 @@ export const combat = {
         this.collect([6, 0, 0, 2, 2], true);
       }
       if (!stop && b.hostile && dist(s.p, b) < 19) {
-        this.hurt(b.n);
+        this.hurt(b.n,s.p,b.angle+Math.PI);
         stop = true;
       }
-      if (!stop && !b.hostile) for (const e of this.active) if (e.hp > 0 && dist(e, b) < e.r + 6) {
+      if (!stop && !b.hostile) for (const e of this.neighbors(b)) if (e.hp > 0 && dist(e, b) < e.r + 6) {
         if (!b.blast) this.hit(e, b.n, b.crit);
         stop = true;
         break;
       }
       if (stop || b.life <= 0) {
         if (b.blast) {
-          this.explode(b, 112, b.color);
-          this.area(b, 112, b.n);
+          const r=Number.isFinite(b.blast)?b.blast:112
+          this.explode(b,r,b.color);this.area(b,r,b.n);
         } else if (stop) this.burst(b.x, b.y, b.color, 4);
         release(this.shots, this.shotPool, i);
       }
@@ -460,6 +508,17 @@ export const combat = {
       x: p.x + Math.cos(a) * 60,
       y: p.y + Math.sin(a) * 60
     };
+  },
+  neighbors(o){
+    if(!this.cells)return this.active
+    const out=this.nearbyBots
+    out.length=0
+    const id=Math.floor(o.x/128)+128*Math.floor(o.y/128)
+    for(let y=-128;y<=128;y+=128)for(let x=-1;x<=1;x++){
+     const list=this.cells.get(id+y+x)
+     if(list)for(const e of list)out.push(e)
+    }
+    return out
   },
   fight(dt) {
     const {
@@ -477,6 +536,16 @@ export const combat = {
     this.active ??= [];
     this.active.length = 0;
     for (const e of s.bots) if (e.hp > 0 && (e.raid || e.type >= 5 || dist(e, s.p) < 1050 || s.base.some(b => dist(b, e) < 600))) this.active.push(e);
+    if(this.active.length>72){
+      this.nearbyBots??=[]
+      this.cells??=new Map()
+      for(const list of this.cells.values())list.length=0
+      for(const e of this.active){
+       const id=Math.floor(e.x/128)+128*Math.floor(e.y/128)
+       if(!this.cells.has(id))this.cells.set(id,[])
+       this.cells.get(id).push(e)
+      }
+    }else this.cells=null
     for (const e of this.active) this.think(e, dt);
     for (const b of s.base) if (b.type === 5 && b.powered && (b.cd -= dt) <= 0) {
       const e = nearest(this.active, b, 440, a => this.world.clear(a, b));
