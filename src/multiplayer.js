@@ -26,7 +26,8 @@ export class ArenaClient{
  }
  open(){
   this.active=true;this.retry=0;this.received=0;this.sent=0;this.bytes=0;this.traffic=performance.now();this.ping=0
-  this.history=JSON.parse(get(recordKey,'[]'))
+  this.history=[]
+  try{const saved=JSON.parse(get(recordKey,'[]'));if(Array.isArray(saved))this.history=saved.filter(o=>o&&Object.hasOwn(modes,o.mode))}catch{}
   this.show('Arena network',`<div class="arenaGrid"><section><span class="label">01 / Offline practice</span><p>Practice the same rules against labeled AI. Cooperative defense is a solo challenge here.</p>${options()}
     <div class="actions">${button('practice','Launch practice','primary')}</div></section>
     <section><span class="label">02 / Online</span><p>Launch the multiplayer server and open the game at its address. Use a separate browser profile for each guest.</p>
@@ -39,7 +40,7 @@ export class ArenaClient{
   this.active=false;clearTimeout(this.retryTimer);clearTimeout(this.openTimer)
   this.send({type:'leave'})
   this.socket?.close();this.socket=null
-  this.state=this.local=this.room=this.previous=this.predicted=null
+  this.online=false;this.state=this.local=this.room=this.previous=this.predicted=null
   this.fire=false;this.keys=null;this.exit()
  }
  send(msg){
@@ -83,6 +84,7 @@ export class ArenaClient{
   if(m.type==='pong'){this.ping=Math.round(performance.now()-m.stamp);return}
   if(m.type==='list'){
    this.state=this.room=this.previous=null
+   this.predicted=null;this.syncing=false;this.pending=[]
    const st=this.stats
    this.show('Online / '+safe(this.name),`<div class="arenaGrid"><section><h3>Create room</h3>${options()}
     <label class="row">Invite only<input type="checkbox" id="private"></label>
@@ -106,7 +108,9 @@ export class ArenaClient{
    return
   }
   if(m.type==='frame'){
-   if(!m.full&&(!this.state||m.data.tick!==this.state.tick+1)){this.send({type:'sync'});return}
+   if(this.state&&m.data.tick<this.state.tick)return
+   if(!m.full&&(!this.state||m.data.tick!==this.state.tick+1)){if(!this.syncing)this.send({type:'sync'});this.syncing=true;return}
+   this.syncing=false
    if(m.stats)this.stats=m.stats
    this.frame(m.full?m.data:{...this.state,...m.data})
   }
@@ -116,6 +120,7 @@ export class ArenaClient{
   if(k==='exit'){this.stop();return}
   if(k==='connect'){this.connect();return}
   if(k==='practice'){
+   if(this.socket?.readyState<2){this.socket.close();this.socket=null;clearTimeout(this.openTimer)}
    this.id='local';this.local=new Arena({...config(),seed:String(Date.now()),fill:true},[{name:'You',id:this.id}])
    this.local.wait=50;this.pending=[];this.seq=0
    this.frame(this.local.snapshot());return
@@ -150,7 +155,7 @@ export class ArenaClient{
     ${[...state.players].sort((a,b)=>b.kills-a.kills).map(p=>`<div class="row"><b>${safe(p.name)}</b><span>${p.kills} K / ${p.deaths} D</span></div>`).join('')}<div class="actions">${button('exit','Title')}${this.local?'':button('leave','Room browser','primary')}</div>`)
    return
   }
-  this.pending=this.pending.filter(i=>i.seq>me.seq)
+  this.pending=state.wait?[]:this.pending.filter(i=>i.seq>me.seq)
   this.predicted={...me}
   if(me.hp>0&&!state.wait)for(const i of this.pending)movePilot(this.predicted,i,this.walls)
   if(this.previous&&this.previous.players.find(p=>p.id===me.id)?.hp>me.hp)this.audio.play('hurt')
@@ -171,7 +176,7 @@ export class ArenaClient{
     this.local.accept(this.id,msg);this.local.step();this.frame(this.local.snapshot())
     if(this.state.result)return
    }else if(this.socket?.readyState===1){
-    this.send(msg);this.pending.push(msg);if(this.pending.length>15)this.pending.shift()
+    this.send(msg);if(!s.wait)this.pending.push(msg);if(this.pending.length>15)this.pending.shift()
     if(this.me.hp&&!s.wait)movePilot(this.predicted,msg,this.walls)
    }
    if(this.fire&&this.me.hp&&!s.wait&&now-(this.lastShot||0)>180){this.audio.play('gun');this.lastShot=now}

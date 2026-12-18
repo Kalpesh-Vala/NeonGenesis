@@ -21,6 +21,24 @@ async function connect(rooms,name,token){
  await send({type:'hello',name,token})
  return {log,c,send,client,server}
 }
+test('rate limiter closes flooding clients and idle disconnects release seats',async()=>{
+ const host=new Rooms(),a=await connect(host,'A')
+ await a.send({type:'create',mode:'team',map:1})
+ for(let i=0;i<110;i++)if(a.client.readyState===1)a.client.send('{"type":"ping","stamp":0}')
+ await flush();await flush()
+ assert.notEqual(a.server.readyState,1)
+ a.server.terminate();await flush()
+ for(let j=0;j<751;j++)host.step()
+ assert.equal(host.rooms.size,0)
+ host.db.db.close()
+})
+test('royale countdown keeps one loot set and duel draws terminate after three rounds',()=>{
+ const a=new Arena({mode:'royale',fill:true},[{id:'p'}]);a.wait=1;a.step()
+ assert.equal(a.loot.length,28)
+ const d=new Arena({mode:'duel'},[{id:'a'},{id:'b'}])
+ for(let i=0;i<3;i++){d.wait=0;d.remaining=0;d.step()}
+ assert.equal(d.result,'Draw')
+})
 const input=(seq,dx=0,fire=false)=>({...neutral(),type:'input',seq,dx,fire})
 test('two WebSocket streams discover, join, ready, sync, reject invalid input, reconnect and score',async()=>{
  const host=new Rooms(),a=await connect(host,'Nova'),b=await connect(host,'Kai')

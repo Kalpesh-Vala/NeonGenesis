@@ -95,7 +95,7 @@ function localMenu(id, g, b) {
     } = s;
   switch (id) {
     case 'death':
-      return `<h3 class="pink">Commander down</h3><p>The uplink can print a new body. Recovery costs 15% of stored resources. Buildings, research and mission progress are retained. ${s.mode === 'survival' && !s.won ? 'Your survival timer will restart.' : ''}</p>${btn('respawn', 'Respawn at Haven', 'wide primary')}${btn('quit', 'Return to title', 'wide')}`;
+      return `<div class="down">${icon("bot")}</div><h3 class="pink">Commander down</h3><p>The uplink can print a new body. Recovery costs 15% of stored resources. Buildings, research and mission progress are retained. ${s.mode === 'survival' && !s.won ? 'Your survival timer will restart.' : ''}</p>${btn('respawn', 'Respawn at Haven', 'wide primary')}${btn('quit', 'Return to title', 'wide')}`;
     case 'victory':
       return `<span class="label">Operation complete</span><p>${s.mode === 'campaign' ? 'The Spire falls silent. Your engineer reroutes the Genesis signal through Haven. One by one, lights come back on across the frontier.' : 'Ten minutes under siege. Your signal has reached the evacuation fleet and the survivors are safe.'}</p>
  <p>${clock(s.time)} elapsed · ${s.metrics.kills} machines defeated · ${s.metrics.defenses} raids repelled</p>${btn('close', 'Continue exploring', 'wide primary')}${btn('quit', 'Save and return', 'wide')}`;
@@ -225,5 +225,5 @@ export function updateHud(g, settings, plan, aim, fps) {
   $('boss').hidden = !boss;
   if (boss) $('boss').innerHTML = `${enemies[boss.type][0]} &nbsp; // &nbsp; PHASE 0${boss.phase}<div class="health"><b style="width:${100 * boss.hp / boss.max}%"></b></div>`;
   $('debug').hidden = !settings.debug;
-  if (settings.debug) write('debug', Math.round(fps) + ' FPS · '+(1000/fps).toFixed(1)+' ms · 60 Hz\\n'.replace('\\n','\n') + (g.active?.length||0) + ' active · ' + g.shots.length + ' shots\n' + g.world.chunks.size + ' chunks · ' + clock(s.time) + '\nX ' + Math.round(p.x) + '  Y ' + Math.round(p.y));
+  if (settings.debug) write('debug', Math.round(fps) + ' FPS · '+(1000/fps).toFixed(1)+' ms · 60 Hz\n' + (g.active?.length||0) + ' active · ' + g.shots.length + ' shots\n' + g.world.chunks.size + ' chunks · ' + clock(s.time) + '\nX ' + Math.round(p.x) + '  Y ' + Math.round(p.y));
 }

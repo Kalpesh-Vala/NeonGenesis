@@ -154,3 +154,4 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
 #atlas{margin-bottom:18px}
 .card .actions .btn{padding-inline:7px;font-size:10px}
 @media(min-width:761px) and (max-height:800px){.creator .row input,.creator .row select{padding:6px}.creator .row{padding:4px 0}.creator .actions{margin-top:9px}}
+.down svg{width:56px;height:56px;color:var(--p);animation:fall .8s forwards}@keyframes fall{to{transform:translateY(9px) rotate(85deg);opacity:.45}}

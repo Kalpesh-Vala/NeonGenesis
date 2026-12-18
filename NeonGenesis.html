@@ -161,6 +161,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
 #atlas{margin-bottom:18px}
 .card .actions .btn{padding-inline:7px;font-size:10px}
 @media(min-width:761px) and (max-height:800px){.creator .row input,.creator .row select{padding:6px}.creator .row{padding:4px 0}.creator .actions{margin-top:9px}}
+.down svg{width:56px;height:56px;color:var(--p);animation:fall .8s forwards}@keyframes fall{to{transform:translateY(9px) rotate(85deg);opacity:.45}}
 </style>
 </head>
 <body>
@@ -563,6 +564,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     reset() {
       this.remaining = this.mode === "duel" ? 75 : this.mode === "team" ? 240 : this.mode === "coop" ? 360 : 180;
       this.shots.length = 0;
+      this.loot.length = 0;
       this.players.forEach((p, j) => {
         const side = p.team ? 1 : -1;
         const pos = this.mode === "royale" ? this.point() : { x: this.mode === "coop" ? j * 55 - 85 : side * 655, y: this.mode === "team" ? (Math.floor(j / 2) - 1) * 238 : this.mode === "coop" ? 70 : 0 };
@@ -580,7 +582,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     // The sender can transfer their own match metal or deposit into the shared treasury.
     transfer(id, to, amount, nonce) {
       const p = this.players.find((a) => a.id === id), q = this.players.find((a) => a.id === to);
-      if (this.mode !== "coop" || this.result || !p || p === q || !q && to !== "core" || !Number.isSafeInteger(nonce) || nonce <= p.trade || !Number.isInteger(amount) || amount < 1 || amount > p.metal) return false;
+      if (this.mode !== "coop" || this.result || !p || p.left || q?.left || p === q || !q && to !== "core" || !Number.isSafeInteger(nonce) || nonce <= p.trade || !Number.isInteger(amount) || amount < 1 || amount > p.metal) return false;
       p.trade = nonce;
       p.metal -= amount;
       if (q) q.metal += amount;
@@ -761,13 +763,17 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         if (this.mode === "duel" && (alive.length < 2 || this.remaining <= 0)) {
           const [a, b] = this.players;
           if (a.hp !== b.hp) this.score[a.hp > b.hp ? 0 : 1]++;
-          if (Math.max(...this.score) < 2) {
+          if (this.round >= 3 && this.score[0] === this.score[1]) {
+            this.result = "Draw";
+            return;
+          }
+          if (Math.max(...this.score) < 2 && this.round < 3) {
             this.wait = HZ * 3;
             this.round++;
             return;
           }
         }
-        if (Math.max(...this.score) >= (this.mode === "duel" ? 2 : 20) || this.remaining <= 0) {
+        if (this.mode === "duel" && this.round === 3 && alive.length < 2 || Math.max(...this.score) >= (this.mode === "duel" ? 2 : 20) || this.remaining <= 0) {
           const winner = this.score[0] > this.score[1] ? 0 : 1;
           this.result = this.score[0] === this.score[1] ? "Draw" : (this.mode === "duel" ? this.players[winner].name : ["Cyan", "Crimson"][winner]) + " wins";
         }
@@ -791,7 +797,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         core: this.core,
         stock: this.stock,
         lastTrade: this.lastTrade || "",
-        players: this.players.map(({ input: input2, spawn, ...p }) => compact(p)),
+        players: this.players.map(({ id, name, ai, team, kills, deaths, metal, seq, trade, hp, respawn, x, y, angle: angle2, left, boost }) => compact({ id, name, ai, team, kills, deaths, metal, seq, trade, hp: round(hp), respawn: round(respawn), x, y, angle: Math.round(angle2 * 100) / 100, left, boost })),
         foes: this.foes.map(compact),
         towers: this.towers.map(compact),
         shots: this.shots.filter(nearby).map((b) => ({ id: b.id, x: round(b.x), y: round(b.y), team: b.team ?? -1 })),
@@ -799,995 +805,6 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       };
     }
   };
-
-  // src/render.js
-  var TAU = 2 * Math.PI;
-  var C = "#36faff";
-  var P = "#ff386e";
-  var G = "#ffd15f";
-  var ink = "#06101e";
-  var c;
-  var time;
-  function rect(x, y, w, h, f) {
-    c.fillStyle = f;
-    c.fillRect(x, y, w, h);
-  }
-  function path(points, f, l, w = 1) {
-    c.beginPath();
-    c.moveTo(points[0], points[1]);
-    for (let i = 2; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
-    if (f) {
-      c.closePath();
-      c.fillStyle = f;
-      c.fill();
-    }
-    if (l) {
-      c.strokeStyle = l;
-      c.lineWidth = w;
-      c.stroke();
-    }
-  }
-  function ring(x, y, r, f, l, w = 1, from = 0, to = TAU) {
-    c.beginPath();
-    c.arc(x, y, r, from, to);
-    if (f) {
-      c.fillStyle = f;
-      c.fill();
-    }
-    if (l) {
-      c.strokeStyle = l;
-      c.lineWidth = w;
-      c.stroke();
-    }
-  }
-  function plate(x, y, w, h, r, f, l, sw = 1) {
-    const a = x - w / 2, b = y - h / 2, d = x + w / 2, e = y + h / 2;
-    path([a + r, b, d - r, b, d, b + r, d, e - r, d - r, e, a + r, e, a, e - r, a, b + r], f, l, sw);
-  }
-  function text(str, x, y, col = "#fff", size = 12, align = "center") {
-    c.font = "bold " + size + "px monospace";
-    c.textAlign = align;
-    c.textBaseline = "middle";
-    c.fillStyle = col;
-    c.fillText(str, x, y);
-  }
-  function surface(w, h = w) {
-    const a = document.createElement("canvas");
-    a.width = w;
-    a.height = h;
-    return a;
-  }
-  var lights = /* @__PURE__ */ new Map();
-  function glow(x, y, r, color, brightness = 0.6) {
-    let light = lights.get(color);
-    if (!light) {
-      light = surface(128);
-      const q = light.getContext("2d"), g = q.createRadialGradient(64, 64, 0, 64, 64, 64);
-      g.addColorStop(0, color);
-      g.addColorStop(0.35, color + "66");
-      g.addColorStop(1, color + "00");
-      q.fillStyle = g;
-      q.fillRect(0, 0, 128, 128);
-      lights.set(color, light);
-    }
-    const a = c.globalAlpha, op = c.globalCompositeOperation;
-    c.globalAlpha = a * brightness;
-    c.globalCompositeOperation = "lighter";
-    c.drawImage(light, x - r, y - r, r * 2, r * 2);
-    c.globalCompositeOperation = op;
-    c.globalAlpha = a;
-  }
-  function local(x, y, a = 0) {
-    c.save();
-    c.translate(x, y);
-    if (a) c.rotate(a);
-  }
-  function floor(chunk) {
-    const old = c, canvas = surface(512), rand = random(chunk.seed);
-    c = canvas.getContext("2d");
-    const X = chunk.cx * 512, Y = chunk.cy * 512;
-    rect(0, 0, 512, 512, "#091421");
-    for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
-      const x = i * 64, y = j * 64, r = region(X + x, Y + y), [, base, col2] = regions[r];
-      const street = i === 0 || j === 0 || i === 7 || j === 7;
-      rect(x, y, 64, 64, base);
-      if (r === 4 || r === 2) {
-        for (let n = 0; n < 9; n++) ring(x + rand() * 64, y + rand() * 64, rand() * 16, n % 2 ? "#00000019" : col2 + "09");
-      }
-      if (!street) {
-        plate(x + 32, y + 32, 62, 62, 5, rand() < 0.5 ? "#10203040" : "#61749814", "#000a1760");
-        path([x + 5, y + 12, x + 5, y + 5, x + 12, y + 5], null, col2 + "37");
-        rect(x + 43, y + 57, 12, 2, "#03071c6a");
-        if (rand() < 0.16) for (let k = 0; k < 7; k++) rect(x + 16 + k * 5, y + 24, 3, 14, "#0409206b");
-      } else {
-        rect(x, y, 64, 64, "#02091455");
-        if (i && i < 7) {
-          rect(x + 9, j ? y + 62 : y, 34, 2, "#94b8c257");
-          rect(x, j ? y + 4 : y + 58, 64, 2, col2 + "42");
-          if (i === 1 || i === 6) for (let k = 0; k < 4; k++) rect(x + (i === 1 ? 3 : 32), y + 6 + k * 15, 26, 7, "#a7bdd237");
-        }
-        if (j && j < 7) {
-          rect(i ? x + 62 : x, y + 9, 2, 34, "#94b8c257");
-          rect(i ? x + 5 : x + 57, y, 2, 64, col2 + "44");
-          if (j === 1 || j === 6) for (let k = 0; k < 4; k++) rect(x + 6 + k * 15, y + (j === 1 ? 3 : 32), 7, 26, "#a7bdd237");
-        }
-      }
-      if (rand() < 0.22) {
-        const ox = x + rand() * 32, oy = y + rand() * 25;
-        path([ox, oy, ox + 11, oy + 14, ox + 24, oy + 16, ox + 17, oy + 23, ox + 27, oy + 38], null, "#030819a0", 1.5);
-      }
-      if (r === 3) {
-        rect(x + 4, y + 58, 54, 1, col2 + "55");
-        rect(x + 5, y + 53, 10, 2, col2 + "55");
-      }
-    }
-    for (let i = 0; i < 680; i++) {
-      const x = rand() * 512, y = rand() * 512;
-      rect(x, y, rand() * 5, rand() * 3, i % 3 ? "#00071046" : "#b9fbff1a");
-    }
-    const district = region(X, Y), col = regions[district][2];
-    if (district === 3) {
-      for (let i = 0; i < 512; i += 64) {
-        rect(i, 54, 6, 406, "#14142b80");
-        for (const j of [53, 455]) {
-          rect(i + 9, j, 44, 3, "#bc90ff");
-          glow(i + 30, j, 49, "#996bff", 0.37);
-        }
-      }
-      if (X === 1536) {
-        rect(0, 0, 120, 512, "#06061889");
-        for (let i = 0; i < 12; i++) rect(i * 10, 0, 4, 512, "#35324499");
-        text("LAB  \u2193  06", 65, 138, "#dac8ff", 17);
-      }
-    }
-    if (district !== 2 && district !== 4) {
-      for (const a of [0, 1, 2, 3]) {
-        local(256, 256, a * Math.PI / 2);
-        const tint = district === 0 && a % 2 ? "#ff267f" : col;
-        for (let j = 0; j < 5; j++) path([-189 + j * 9, -190, -183 + j * 9, -180], null, "#ffcc724f", 4);
-        for (let j = 0; j < 55; j++) {
-          const h = rand() * 85;
-          rect(-118 + rand() * 16 - h * 0.14, -184 + h, rand() * 24, rand() * 2, tint + "26");
-        }
-        rect(-128, -193, 64, 3, "#060912");
-        rect(-126, -193, 59, 2, tint);
-        glow(-98, -193, 124, tint, 0.39);
-        glow(-98, -192, 55, tint, 0.35);
-        for (let j = 0; j < 3; j++) rect(-45 + 8 * j, -195, 4, 4, "#e0ecff88");
-        plate(53, -190, 58, 10, 2, "#040c19", "#556575");
-        for (let j = 0; j < 11; j++) rect(27 + j * 5, -193, 2, 6, "#365066");
-        ring(130, -223, 14, "#0b1827", "#40556b");
-        ring(130, -223, 10, null, "#263a49", 2);
-        for (let j = 0; j < 4; j++) rect(124 + j * 3, -230, 1, 15, "#314657");
-        c.restore();
-      }
-    }
-    for (let j = 0; j < 14; j++) {
-      const px = rand() * 352 + 80, py = rand() * 352 + 80;
-      for (let k = 0; k < 12; k++) {
-        const x = px + rand() * 42, y = py + rand() * 30;
-        path([x - 2, y, x + rand() * 8, y - 3, x + rand() * 5, y + rand() * 7], k % 3 ? "#00091a66" : "#75849a3b");
-      }
-    }
-    for (let i = 0; i < 4; i++) {
-      const x = rand() * 512, y = rand() * 512;
-      for (let j = 0; j < 32; j++) rect(x + rand() * 26, y + rand() * 122, rand() * 24, rand() * 3, col + "14");
-    }
-    text("0" + (Math.abs(chunk.cy + chunk.cx) % 9 + 1) + "  //", 146, 251, "#9dd5e537", 23);
-    c = old;
-    return canvas;
-  }
-  function tower(o) {
-    const v = o.variant, r = o.r, col = r === 0 && v % 2 ? "#ff389d" : regions[r][2];
-    if (o.kind === "tree") {
-      ring(0, 5, 21, "#092026");
-      for (let j = 0; j < 10; j++) {
-        const a = j * 2.4 + v, d = j * 2.6;
-        local(Math.cos(a) * d, Math.sin(a) * d, a);
-        path([-5, -9, 9, -12, 17, -3, 11, 8, -5, 10, -12, 2], ["#126052", "#238060", "#164b51"][j % 3], "#073438");
-        path([-8, -2, 6, -6, 12, -3, 2, -1], j % 2 ? "#57ae74" : "#279275");
-        c.restore();
-      }
-      return;
-    }
-    if (o.kind === "wreck") {
-      local(0, 0, v % 3 * 0.15 - 0.15);
-      plate(0, 0, 47, 38, 6, "#121522", "#8a624b", 2);
-      plate(-6, 0, 28, 34, 4, "#603844", "#b26f52");
-      for (let y = -11; y <= 11; y += 11) rect(-15, y, 20, 3, "#2a2034");
-      rect(13, -12, 5, 22, "#ff7445");
-      glow(16, 0, 22, "#ff8245", 0.45);
-      c.restore();
-      return;
-    }
-    plate(0, 1, 65, 66, 8, "#040b19", "#0a121d", 3);
-    plate(0, -4, 61, 63, 7, "#223246", "#3b526a");
-    for (let k = -21; k <= 21; k += 7) rect(k, 21, 4, 6, k % 2 ? col : "#0c1b32");
-    const floors = r === 0 ? 1 + v % 4 : r === 5 ? 3 : 1;
-    for (let j = 1; j <= floors; j++) {
-      local(0, 5 - j * 9);
-      plate(0, 0, 59, 37, 4, "#111e34", "#35405f");
-      for (let k = -24; k < 26; k += 6) rect(k, 12, 4, 4, (k + v + j) % 3 === 0 ? col : "#263959");
-      rect(-27, 15, 2, 3, col);
-      c.restore();
-    }
-    c.translate(0, 8 - floors * 9);
-    plate(0, -11, 59, 58, 7, r === 5 ? "#42243e" : "#21364e", "#54788e", 1.5);
-    plate(0, -12, 51, 48, 5, "#101d2f", "#080e1f");
-    if (v % 3 === 0 || r === 1) {
-      for (let j = -1; j <= 1; j += 2) {
-        ring(j * 12, -10, 11, "#16283a", "#48647b", 2);
-        ring(j * 12, -10, 7, ink);
-        for (let k = 0; k < 6; k++) {
-          local(j * 12, -10, k * TAU / 6 + time);
-          path([0, 0, 2, -7, 5, -4], "#344a5d");
-          c.restore();
-        }
-      }
-      for (let k = 0; k < 5; k++) rect(-19 + k * 8, -32, 6, 5, "#416079");
-    } else {
-      plate(-7, -13, 30, 35, 4, "#263d54", "#476783");
-      for (let k = 0; k < 6; k++) rect(-17, -26 + k * 5, 20, 3, "#122436");
-      rect(13, -29, 7, 33, "#2d4861");
-      if (v % 2 === 0) {
-        path([16, -14, 16, -58], null, "#5f7a99", 2);
-        ring(16, -58, 2, P);
-        glow(16, -58, 12, P);
-      }
-    }
-    rect(-16, 8, 34, 3, col);
-    rect(-27, -29, 2, 27, col);
-    glow(0, 22, 90, col, 0.32);
-    if (v % 4 === 2 || v % 9 === 1) {
-      plate(0, 10, 52, 22, 3, "#0b172c", col, 1.5);
-      text(["NOVA", "AX-9", "KAI", "H\u039EX", "ION", "0X"][v % 5 || r], 0, 10, col, 13);
-      glow(0, 11, 38, col, 0.24);
-    }
-  }
-  function building(o) {
-    const k = o.type, col = !o.powered ? "#ff7458" : k === 7 ? "#66ff9d" : C;
-    plate(0, 1, 62, 61, 10, "#050e1b", "#426386", 2);
-    plate(0, -5, 57, 54, 8, "#29415b", "#88b6c4", 2);
-    for (let i of [-1, 1]) for (let j of [-1, 1]) plate(i * 23, -6 + j * 19, 9, 13, 2, "#142737", col);
-    plate(0, -8, 42, 44, 7, "#112338", "#071226", 2);
-    if (k === 0) {
-      plate(0, -11, 45, 40, 7, "#264158", col);
-      path([-14, 0, -3, -22, 3, -22, -8, 0, 0, 0, 9, -18, 15, -9, 10, 0], col);
-      path([-17, -22, -17, -52], null, "#7493a8", 2);
-      ring(-17, -52, 2, col);
-      rect(-12, 22, 24, 3, col);
-    } else if (k === 5) {
-      ring(0, -6, 21, "#16344b", col, 2);
-      local(0, -6, o.angle || 0);
-      plate(12, 0, 46, 11, 2, "#577190", ink, 2);
-      rect(16, -2, 18, 4, col);
-      plate(-4, 0, 28, 28, 6, "#182b3f", "#4e8aab", 2);
-      rect(-7, -8, 4, 16, col);
-      c.restore();
-    } else if (k === 4 || k === 3) {
-      for (let i = -1; i <= 1; i++) plate(0, -9 + i * 11, 44, 10, 3, k === 4 ? "#577089" : "#406673", "#081224");
-      rect(-13, -24, 4, 32, "#afc0d0");
-      rect(9, -24, 4, 32, "#afc0d0");
-    } else if (k === 7) {
-      rect(-6, -24, 12, 32, col);
-      rect(-16, -14, 32, 12, col);
-    } else {
-      const n = [0, 6, 4, 0, 0, 0, 3, 0, 5, 8][k];
-      ring(0, -9, 20, "#041429", "#678297", 2);
-      for (let j = 0; j < n; j++) {
-        local(0, -9, j * TAU / n + (o.powered ? time : 0));
-        path([0, -17, 6, -12, 5, -7, -3, -9], col);
-        c.restore();
-      }
-      ring(0, -9, 6, col);
-      text(["", "PWR", "ORE", "", "", "", "LAB", "", "AI", "DEF"][k], 0, 18, col, 10);
-    }
-    glow(0, -8, 45, col, 0.23);
-    if (o.level > 1) text("\u2605".repeat(o.level), 0, -42, G);
-    if (!o.powered) text("OFFLINE", 0, -47, "#ff875e");
-  }
-  function node(o) {
-    const col = colors[o.type];
-    glow(0, 3, 49, col, 0.28);
-    ring(0, 3, 18, "#061526", col + "99");
-    ring(0, 3, 22, null, col, 1.4, time, time + 3);
-    if (o.type === 2 || o.type === 5) {
-      for (let i = -1; i <= 1; i++) {
-        local(i * 8, 1, i * 0.4);
-        path([-6, -6, 0, i === 0 ? -27 : -17, 6, -9, 4, 8, -4, 9], col, "#fff4ff", 1);
-        path([0, -15, 4, -8, 1, 6], "#813c99");
-        c.restore();
-      }
-    } else {
-      plate(0, -4, 29, 26, 4, "#132135", col, 1.7);
-      rect(-10, -12, 20, 4, col);
-      rect(-10, 2, 20, 3, col);
-      if (!o.type) {
-        rect(-8, -6, 5, 6, col);
-        rect(3, -6, 5, 6, col);
-      } else text(["", "\u03DF", "", "+", "F"][o.type], 0, -2, col, 12);
-    }
-    const y = -32 + Math.sin(time * 3 + o.x) * 3;
-    path([-5, y - 4, 0, y, 5, y - 4], null, col, 2);
-  }
-  function character(p) {
-    local(p.x, p.y, p.angle);
-    const stride = Math.sin(p.walk) * 7;
-    for (const j of [-1, 1]) plate(stride * j, 7 * j, 19, 10, 3, "#14233a", "#050a15", 2);
-    path([-5, -11, -18, -8, -32 + stride, 1, -25, 3, -34, 9, -8, 10], "#c62254", "#fc466b");
-    plate(0, 0, 25, 31, 6, "#324461", ink, 3);
-    for (const j of [-1, 1]) {
-      plate(4, 14 * j, 18, 10, 3, "#42617b", ink, 2);
-      rect(0, j * 14 - 1, 8, 2, C);
-    }
-    plate(20, 7, 33, 9, 2, "#476179", ink, 2);
-    rect(22, 6, 13, 2, C);
-    if (p.weapon === 1) {
-      path([12, 13, 28, -26, 32, -34, 31, -22, 18, 13], C);
-      glow(25, -14, 22, C);
-    }
-    ring(0, 0, 12, "#091625", "#07101c", 2);
-    plate(-1, 0, 19, 21, 6, "#3d5772", "#7993a5");
-    path([3, -9, 10, -6, 11, 6, 3, 9], ink);
-    rect(6, -7, 3, 14, C);
-    rect(-9, -5, 2, 10, "#89aec1");
-    glow(9, 0, 20, C, 0.54);
-    c.restore();
-    if (p.immune > 0) ring(p.x, p.y, 27, null, C, 2);
-  }
-  function enemy(e) {
-    const t = e.type, col = enemies[t][8], r = e.r, a = e.angle || 0;
-    local(e.x, e.y, a);
-    if (t === 4 && e.state === "patrol") c.globalAlpha = 0.37;
-    if (t === 2 && e.state !== "patrol" && e.cd < 0.8) path([0, 0, 475, 0], null, "#fa59ff99", 1.6);
-    c.scale(r / 18, r / 18);
-    const metal = e.hit > 0 ? "#fff" : "#4d4058";
-    if (t === 3 || t === 4) {
-      path([-19, -14, 4, -10, 22, 0, 4, 10, -19, 14, -11, 0], metal, ink, 2);
-      for (let j of [-1, 1]) path([3, 6 * j, -7, 18 * j, 18, j * 12], null, col, 2);
-    } else if (t === 0 || t === 2) {
-      for (let j of [-1, 1]) {
-        ring(0, 14 * j, 8, ink, col, 1.4);
-        ring(0, 14 * j, 5, "#572d4e");
-        rect(-8, j * 14 - 1, 16, 2, "#ba849d");
-      }
-      if (t === 2) plate(16, 0, 32, 6, 2, col, ink);
-      plate(0, 0, 27, 22, 7, metal, ink, 2);
-    } else {
-      for (let j of [-1, 1]) {
-        plate(Math.sin(time * 9) * j * 4, 14 * j, 32, 13, 3, metal, ink, 2);
-        rect(-10, j * 14 - 2, 18, 4, col);
-        plate(14, j * 10, 20, 6, 1, "#8b6771", ink);
-      }
-      if (t >= 5) {
-        for (let j = 0; j < 6; j++) {
-          local(0, 0, j * TAU / 6 - time * 0.5);
-          path([-5, -21, 2, -28, 6, -20], col, ink);
-          c.restore();
-        }
-      }
-      plate(0, 0, 30, 27, 6, metal, ink, 2);
-    }
-    ring(1, 0, 9, ink);
-    rect(2, -6, 5, 12, col);
-    glow(4, 0, 24, col);
-    c.restore();
-    if (e.stun > 0) ring(e.x, e.y, r + 4, null, C, 2);
-    if (e.hp < e.max || e.state !== "patrol") {
-      rect(e.x - r - 1, e.y - r - 13, r * 2 + 2, 6, ink);
-      rect(e.x - r, e.y - r - 12, r * 2 * Math.max(0, e.hp / e.max), 3, col);
-    }
-  }
-  function beacon(o) {
-    const col = o.type === "boss" || o.kind === "relay" ? P : o.type === "trade" ? C : G;
-    ring(0, 0, 38, "#071124ba", col, 2);
-    ring(0, 0, 32, null, col, 2, time, time + 3.6);
-    glow(0, 0, 65, col, 0.34);
-    const dy = Math.sin(time * 3) * 4;
-    path([-15, dy, 0, dy - 21, 15, dy, 0, dy + 21], ink, col, 2);
-    text(o.type === "trade" ? "$" : "!", 0, dy, col, 20);
-    text(o.name.toUpperCase(), 0, -55, col, 14);
-  }
-  function drawMap(canvas, g, full = false) {
-    const prev2 = c, {
-      s
-    } = g, p = s.p, size = canvas.width, h = canvas.height;
-    c = canvas.getContext("2d");
-    rect(0, 0, size, h, "#060d19");
-    const scale = full ? size / (EDGE * 2) : size / 1500;
-    local(size / 2, h / 2);
-    c.scale(scale, scale);
-    if (!full) c.translate(-p.x, -p.y);
-    for (const k in s.seen) {
-      const [i, j] = k.split(",").map(Number), x = i * 192, y = j * 192;
-      if (!full && Math.hypot(x - p.x, y - p.y) > 1220) continue;
-      rect(x - 96, y - 96, 193, 193, regions[region(x, y)][2] + "40");
-    }
-    if (full) {
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-        const x = i * 3250, y = j * 3250, r = region(x, y);
-        text(s.found["r" + r] ? regions[r][0].toUpperCase() : "? ? ?", x, y - 1030, regions[r][2], 212);
-      }
-      for (const n of [-1568, 1504]) {
-        rect(n, -EDGE, 15, EDGE * 2, "#27344a");
-        rect(-EDGE, n, EDGE * 2, 15, "#27344a");
-      }
-    } else for (const o of g.world.near) {
-      if (Math.abs(o.x - p.x) > 800 || Math.abs(o.y - p.y) > 800 || !s.seen[key(Math.round(o.x / 192), Math.round(o.y / 192))] || !g.visible(o)) continue;
-      if (o.solid) rect(o.x - 30, o.y - 30, 60, 60, "#050b16");
-      if (o.kind === "node") ring(o.x, o.y, 13, colors[o.type]);
-    }
-    const m = full ? 85 : 22;
-    for (const b of s.base) {
-      rect(b.x - m, b.y - m, m * 2, m * 2, C);
-      if (full && !b.type) text("Haven", b.x, b.y - 265, C, 172);
-    }
-    for (const e of s.bots) if (dist(e, p) < (g.has(20) ? 820 : 520) || e.raid || e.type >= 5) ring(e.x, e.y, m, P);
-    for (const o of sites.concat(s.event || [], s.relays)) {
-      if (o.type === "secret" && !s.found[o.name] || !g.activeSite(o)) continue;
-      const col = o.type === "boss" || o.kind === "relay" ? P : o.type === "trade" ? C : G;
-      const r = m * 1.6;
-      path([o.x - r, o.y, o.x, o.y - r, o.x + r, o.y, o.x, o.y + r], col);
-      if (full) text(o.name, o.x, o.y + 260, col, 180);
-    }
-    if (s.mark) ring(s.mark.x, s.mark.y, m * 2, null, G, m * 0.55);
-    local(p.x, p.y, p.angle);
-    path([m * 2.5, 0, -m * 1.6, -m * 1.4, -m, 0, -m * 1.6, m * 1.4], "white", ink, m * 0.32);
-    c.restore();
-    c.restore();
-    c = prev2;
-  }
-  var Renderer = class {
-    constructor(canvas) {
-      this.canvas = canvas;
-      this.x = 0;
-      this.y = 0;
-      this.zoom = 1.12;
-      this.weather = 0;
-      this.resize();
-    }
-    resize() {
-      this.w = window.innerWidth;
-      this.h = window.innerHeight;
-      this.dpr = Math.min(1.6, window.devicePixelRatio || 1);
-      this.canvas.width = this.w * this.dpr;
-      this.canvas.height = this.h * this.dpr;
-    }
-    get z() {
-      return Math.max(this.w / 2750, this.h / 2250, this.zoom * clamp(Math.min(this.w / 1250, this.h / 760), 0.64, 1.35));
-    }
-    point(mouse2) {
-      return {
-        x: this.x + (mouse2.x - this.w / 2) / this.z,
-        y: this.y + (mouse2.y - this.h / 2) / this.z
-      };
-    }
-    draw(g, mouse2, build, settings2, dt) {
-      const {
-        s,
-        world
-      } = g, {
-        p
-      } = s, {
-        w,
-        h,
-        z,
-        dpr
-      } = this;
-      c = this.canvas.getContext("2d");
-      time = s.time;
-      const shake = settings2.motion ? g.shake : 0, smooth = settings2.motion ? 1 - Math.exp(-dt * 12) : 1;
-      this.x += (p.x - this.x) * smooth;
-      this.y += (p.y - this.y) * smooth;
-      c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      rect(0, 0, w, h, "#030814");
-      local(w / 2 + (Math.random() - 0.5) * shake, h / 2 + (Math.random() - 0.5) * shake);
-      c.scale(z, z);
-      c.translate(-this.x, -this.y);
-      const visible = (o, r = 80) => Math.abs(o.x - this.x) < w / z / 2 + r && Math.abs(o.y - this.y) < h / z / 2 + r;
-      for (const chunk of world.chunks.values()) {
-        const x = chunk.cx * 512 - 32, y = chunk.cy * 512 - 32;
-        if (Math.abs(x + 256 - this.x) > w / z / 2 + 257 || Math.abs(y + 256 - this.y) > h / z / 2 + 257) continue;
-        chunk.canvas ??= floor(chunk);
-        c.drawImage(chunk.canvas, x, y, 512.5, 512.5);
-      }
-      const shadow = Math.cos(g.hour / 24 * TAU) * 18;
-      for (const o of world.near) if (o.solid && visible(o) && g.visible(o)) plate(o.x + shadow, o.y + 16, 66, 68, 9, "#01051984");
-      for (const o of world.near) if (visible(o) && g.visible(o)) {
-        local(o.x, o.y);
-        if (o.solid) {
-          if (p.y < o.y - 28 && o.y - p.y < 96 && Math.abs(o.x - p.x) < 44) c.globalAlpha = 0.4;
-          tower(o);
-        } else if (o.kind === "node") node(o);
-        else {
-          ring(0, 0, 53, "#bafa492c", "#cafa4977");
-          glow(0, 0, 60, "#9efa49");
-          text("\u2622", 0, 0, G, 22);
-        }
-        c.restore();
-      }
-      for (const o of sites.concat(s.event || [], s.relays)) if (visible(o) && g.activeSite(o)) {
-        local(o.x, o.y);
-        beacon(o);
-        c.restore();
-      }
-      for (const b of s.base) if (visible(b)) {
-        local(b.x, b.y);
-        building(b);
-        if (b.hp < b.max) {
-          rect(-26, -44, 52, 5, ink);
-          rect(-25, -43, 50 * b.hp / b.max, 3, C);
-        }
-        if (b.type === 9 && b.powered) ring(0, 0, 300, "#28d2fc09", "#28d2fc63");
-        c.restore();
-      }
-      for (const o of s.loot) if (visible(o)) {
-        glow(o.x, o.y, 25, G);
-        local(o.x, o.y, time);
-        rect(-5, -5, 10, 10, G);
-        c.restore();
-      }
-      for (const e of s.bots) if (visible(e)) enemy(e);
-      for (let j = 0; j < g.drones; j++) {
-        const o = g.drone(j);
-        local(o.x, o.y, time);
-        plate(0, 0, 29, 14, 6, ink, C);
-        ring(0, 0, 5, C);
-        c.restore();
-      }
-      ring(p.x, p.y + 7, 21, "#0009219b");
-      character(p);
-      const dark = region(p.x, p.y) === 3 ? 0.86 : clamp((Math.cos(g.hour / 24 * TAU) + 0.44) * 1.05, 0, 1);
-      if (dark > 0) {
-        c.globalAlpha = dark;
-        rect(this.x - w / z, this.y - h / z, w * 2 / z, h * 2 / z, "#03032370");
-        glow(p.x, p.y, 342, "#88ceff", 0.24);
-        c.globalAlpha = 1;
-      }
-      glow(p.x, p.y, 98, "#38afff", 0.12);
-      for (const b of g.shots) if (visible(b)) {
-        local(b.x, b.y, b.angle);
-        rect(-21, -2, 24, 4, b.color);
-        rect(-8, -1, 10, 2, "white");
-        glow(0, 0, 15, b.color, 0.7);
-        c.restore();
-      }
-      for (const f of g.fx) if (visible(f, 220)) {
-        const a = clamp(f.life / f.max, 0, 1);
-        c.globalAlpha = a;
-        if (f.kind === "text") text(f.text, f.x, f.y, f.color, f.size);
-        if (f.kind === "ring") {
-          ring(f.x, f.y, f.size * (1 - a), null, f.color, 4);
-          glow(f.x, f.y, f.size, f.color);
-        }
-        if (f.kind === "spark") rect(f.x, f.y, f.size, f.size, f.color);
-        if (f.kind === "beam") rect(f.x - f.size / 2, f.y - 1600, f.size, 1600, f.color);
-        if (f.kind === "slash") ring(f.x, f.y, f.size * 0.85, null, C, 6, f.text - 1.42, f.text + 1.42);
-        c.globalAlpha = 1;
-      }
-      if (build != null) {
-        const a = this.point(mouse2), x = snap(a.x), y = snap(a.y);
-        for (let i = snap(p.x) - 384; i <= p.x + 410; i += 64) for (let j = snap(p.y) - 384; j <= p.y + 410; j += 64) if (Math.hypot(i - p.x, j - p.y) < 410) plate(i, j, 62, 62, 2, "#00e6ff05", "#00e6ff45");
-        const col = g.valid(build, x, y) ? P : C;
-        local(x, y);
-        c.globalAlpha = 0.65;
-        building({
-          type: build,
-          powered: true
-        });
-        c.globalAlpha = 1;
-        plate(0, 0, 64, 64, 5, col + "39", col, 3);
-        c.restore();
-      }
-      c.restore();
-      const target = g.target;
-      if (target) {
-        let x = (target.x - this.x) * z, y = (target.y - this.y) * z;
-        if (Math.hypot(x, y) > 70) {
-          const scale = Math.min(1, w * 0.43 / Math.abs(x), h * 0.35 / Math.abs(y)), a = Math.atan2(y, x);
-          local(w / 2 + x * scale, h / 2 + y * scale);
-          if (scale < 1) {
-            c.rotate(a);
-            path([-8, -9, 9, 0, -8, 9, -4, 0], G, ink, 2);
-            c.rotate(-a);
-            text(Math.round(dist(p, target) / 10) + " m", 0, 21, G);
-          } else ring(0, 0, 30 + Math.sin(time * 4) * 4, null, G, 1.5);
-          c.restore();
-        }
-      }
-      const vignette = c.createRadialGradient(w / 2, h / 2, h * 0.21, w / 2, h / 2, Math.hypot(w, h) * 0.51);
-      vignette.addColorStop(0, "#00000000");
-      vignette.addColorStop(1, g.flash > 0 ? "#ff174579" : "#010515a8");
-      rect(0, 0, w, h, vignette);
-      if (s.weather !== this.sky) {
-        this.sky = s.weather;
-        this.weather = 0;
-      }
-      this.weather += (1 - this.weather) * Math.min(1, dt);
-      if (s.weather === 2) {
-        c.globalAlpha = this.weather;
-        rect(0, 0, w, h, "#92b6d227");
-        for (let i = 0; i < 6; i++) glow((i * 346 + time * 36) % (w + 700) - 350, h * (0.5 + 0.4 * Math.cos(i * 4)), 440, "#b4caff", 0.16);
-        c.globalAlpha = 1;
-      }
-      if (s.weather === 3) rect(0, 0, w, h, "#9900ff20");
-      if (settings2.motion && s.weather && s.weather !== 2 && region(p.x, p.y) !== 3) {
-        c.globalAlpha = this.weather;
-        c.beginPath();
-        for (let i = 0; i < 165; i++) {
-          const y = (i * 103 + time * 710) % (h + 35) - 20, x = (i * 457 - y * 0.25 + w) % w;
-          c.moveTo(x, y);
-          c.lineTo(x - 4, y + 17);
-        }
-        c.strokeStyle = "#a6dfff45";
-        c.lineWidth = 1;
-        c.stroke();
-        c.globalAlpha = 1;
-      }
-      if (build == null) {
-        local(mouse2.x, mouse2.y);
-        ring(0, 0, 10, null, "#031128", 3);
-        ring(0, 0, 10, null, "#ddffff", 1.3);
-        ring(0, 0, 2, C);
-        for (let i = 0; i < 4; i++) {
-          c.rotate(Math.PI / 2);
-          rect(-1, 7, 2, 9, C);
-        }
-        c.restore();
-      }
-    }
-  };
-  var tiles = /* @__PURE__ */ new Map();
-  function drawArena(view2, s, previous, predicted, focus, walls, mouse2, alpha) {
-    const { w, h, dpr } = view2, scale = Math.max(0.68, Math.min(w / 1370, h / 900));
-    const cx = clamp(focus.x, -Math.max(0, 810 - w / (2 * scale)), Math.max(0, 810 - w / (2 * scale)));
-    const cy = clamp(focus.y, -Math.max(0, 570 - h / (2 * scale)), Math.max(0, 570 - h / (2 * scale)));
-    const aim = Math.atan2(mouse2.y - h / 2 + (cy - predicted.y) * scale, mouse2.x - w / 2 + (cx - predicted.x) * scale);
-    const accent = [C, G, "#b478ff"][s.map];
-    c = view2.canvas.getContext("2d");
-    time = s.tick / 25;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    rect(0, 0, w, h, "#030815");
-    local(w / 2, h / 2);
-    c.scale(scale, scale);
-    c.translate(-cx, -cy);
-    for (let j = -2; j <= 1; j++) for (let i = -2; i <= 1; i++) {
-      const k = i * 10 + j;
-      if (!tiles.has(k)) tiles.set(k, floor({ cx: i, cy: j, seed: hashArena(i, j) }));
-      c.drawImage(tiles.get(k), i * 512 - 32, j * 512 - 32, 512.4, 512.4);
-    }
-    plate(0, 0, 1600, 1110, 15, "#05112945", accent, 4);
-    for (const x of [-1, 1]) for (const y of [-1, 1]) {
-      glow(x * 755, y * 490, 228, accent, 0.29);
-      for (let n = 0; n < 5; n++) rect(x * (700 + n * 13), y * 510, 7, 16, accent);
-    }
-    for (const b of walls) {
-      plate(b.x, b.y + 7, b.w + 4, b.h + 8, 9, ink);
-      plate(b.x, b.y, b.w, b.h, 8, "#254057", accent, 2);
-      plate(b.x, b.y, b.w - 13, b.h - 13, 4, "#10182a", "#547285");
-      local(b.x, b.y, b.w > b.h ? 0 : Math.PI / 2);
-      for (let j = -48; j <= 48; j += 12) path([j - 6, 8, j + 4, -8], null, accent + "88", 4);
-      c.restore();
-    }
-    if (s.mode === "royale") {
-      ring(0, 0, s.zone, null, C, 4);
-      if (Math.hypot(focus.x, focus.y) > s.zone) rect(-860, -600, 1720, 1200, "#ff183637");
-      for (const x of [-380, 380]) {
-        ring(x, 0, 70, "#caff4138", "#eaff43");
-        text("\u2622", x, 0, G, 32);
-      }
-      for (const q of s.loot) {
-        local(q.x, q.y);
-        node({ type: q.boost ? 2 : 4 });
-        c.restore();
-      }
-    }
-    if (s.mode === "coop") {
-      local(0, 0);
-      building({ type: 0, powered: true });
-      c.restore();
-      for (const t of s.towers) {
-        local(t.x, t.y);
-        building({ type: 5, powered: true });
-        c.restore();
-      }
-      for (const f of s.foes) enemy({ ...f, type: f.boss ? 5 : 0, r: f.boss ? 37 : 17, angle: Math.atan2(-f.y, -f.x) });
-    }
-    for (const p of s.players) {
-      let a = { ...p, walk: time * 9, weapon: 0 };
-      const old = previous?.players.find((q) => q.id === p.id);
-      if (p.id === predicted.id) Object.assign(a, { x: predicted.x, y: predicted.y, angle: aim });
-      else if (old && dist(old, p) < 100) {
-        a.x = old.x + (p.x - old.x) * alpha;
-        a.y = old.y + (p.y - old.y) * alpha;
-      }
-      const col = p.team === predicted.team ? C : P;
-      if (p.hp <= 0) {
-        if (s.mode === "coop" && !p.left) text("\u271A " + p.name, p.x, p.y, G, 16);
-        continue;
-      }
-      ring(a.x, a.y, 25, "#0006158a", col, 2);
-      character(a);
-      rect(a.x - 25, a.y - 35, 50, 4, ink);
-      rect(a.x - 25, a.y - 35, 50 * p.hp / 150, 4, col);
-      text((p.id === predicted.id ? "\u25B8 " : "") + p.name, a.x, a.y - 47, col, 15);
-    }
-    for (const b of s.shots) {
-      const col = b.team === predicted.team ? C : P;
-      ring(b.x, b.y, 5, "#fff", col, 2);
-      glow(b.x, b.y, 19, col);
-    }
-    c.restore();
-    ring(mouse2.x, mouse2.y, 10, null, "#fff", 1.5);
-    ring(mouse2.x, mouse2.y, 2, C);
-    return aim;
-  }
-  function hashArena(i, j) {
-    return 8921 + i * 512 + j * 7427;
-  }
-
-  // src/multiplayer.js
-  var $ = (id) => document.getElementById(id);
-  var safe = (str) => String(str).replace(/[<>&"']/g, (s) => "&#" + s.charCodeAt(0) + ";");
-  var button = (id, t, style = "") => `<button class="btn ${style}" data-act="net:${id}">${t}</button>`;
-  var options = () => `<label class="row">Rules<select id="rules">${Object.entries(modes).map(([id, [name]]) => `<option value="${id}">${name}</option>`).join("")}</select></label>
-<label class="row">Arena<select id="arenaMap">${arenas.map((n, k) => `<option value="${k}">${n}</option>`).join("")}</select></label>
-<label class="row">Friendly fire<input id="friendly" type="checkbox"></label>`;
-  var config = () => ({ mode: $("rules").value, map: Number($("arenaMap").value), friendly: $("friendly").checked });
-  var get = (key3, def = "") => {
-    try {
-      return window.localStorage.getItem(key3) || def;
-    } catch {
-      return def;
-    }
-  };
-  var set = (key3, val) => {
-    try {
-      window.localStorage.setItem(key3, val);
-    } catch {
-    }
-  };
-  var nameKey = "ng.guest.name";
-  var recordKey = "ng.practice";
-  function history(list2) {
-    return list2.length ? list2.map((o) => `<div class="row detail"><span>${modes[o.mode]?.[0] || ""}</span><b>${safe(o.result)}</b>${+o.kills} K / ${+o.deaths} D</div>`).join("") : "<p>Finish a match to record your first result.</p>";
-  }
-  var ArenaClient = class {
-    constructor(view2, settings2, audio2, notify2, exit) {
-      Object.assign(this, { view: view2, settings: settings2, audio: audio2, notify: notify2, exit });
-      this.active = false;
-    }
-    show(title, body) {
-      $("hud").hidden = true;
-      $("home").hidden = false;
-      $("home").inert = true;
-      $("overlay").hidden = false;
-      $("overlay").innerHTML = `<div class="panel" role="dialog"><div class="title"><h2>${title}</h2>${button("exit", "Exit")}</div><div class="content">${body}</div></div>`;
-    }
-    open() {
-      this.active = true;
-      this.retry = 0;
-      this.received = 0;
-      this.sent = 0;
-      this.bytes = 0;
-      this.traffic = performance.now();
-      this.ping = 0;
-      this.history = JSON.parse(get(recordKey, "[]"));
-      this.show("Arena network", `<div class="arenaGrid"><section><span class="label">01 / Offline practice</span><p>Practice the same rules against labeled AI. Cooperative defense is a solo challenge here.</p>${options()}
-    <div class="actions">${button("practice", "Launch practice", "primary")}</div></section>
-    <section><span class="label">02 / Online</span><p>Launch the multiplayer server and open the game at its address. Use a separate browser profile for each guest.</p>
-    <label class="row">Call sign<input id="call" maxlength="18" value="${safe(get(nameKey, "Pilot"))}"></label>
-    <div class="actions">${button("connect", "Connect to server", "primary")}</div>
-    <p id="connection">${window.location.protocol === "file:" ? "Offline file \xB7 open the server URL to connect." : "Uses this site\u2019s /arena WebSocket endpoint."}</p></section></div>
-    <hr><h3>Practice history</h3>${history(this.history.slice(0, 6))}`);
-    }
-    stop() {
-      this.active = false;
-      clearTimeout(this.retryTimer);
-      clearTimeout(this.openTimer);
-      this.send({ type: "leave" });
-      this.socket?.close();
-      this.socket = null;
-      this.state = this.local = this.room = this.previous = this.predicted = null;
-      this.fire = false;
-      this.keys = null;
-      this.exit();
-    }
-    send(msg) {
-      if (this.socket?.readyState === 1) {
-        const data = JSON.stringify(msg);
-        this.sent += data.length;
-        this.socket.send(data);
-      }
-    }
-    connect() {
-      if (!/^https?:$/.test(window.location.protocol)) {
-        this.notify("Start npm run online and open the server URL");
-        return;
-      }
-      if (this.socket?.readyState < 2) return;
-      if ($("call")) set(nameKey, $("call").value);
-      const status = $("connection");
-      if (status) status.textContent = "Connecting\u2026";
-      const socket = this.socket = new WebSocket((window.location.protocol === "https:" ? "wss://" : "ws://") + window.location.host + "/arena");
-      this.openTimer = setTimeout(() => {
-        if (socket.readyState === 0) socket.close();
-      }, 5e3);
-      socket.onopen = () => this.send({ type: "hello", name: get(nameKey), token: get("ng.guest") });
-      socket.onmessage = (e) => {
-        if (this.socket !== socket) return;
-        this.received += e.data.length;
-        this.receive(JSON.parse(e.data));
-      };
-      socket.onclose = () => {
-        if (!this.active || this.socket !== socket) return;
-        clearTimeout(this.openTimer);
-        if (this.online && this.retry++ < 8) {
-          this.notify("Connection lost \xB7 Reconnecting " + this.retry + "/8");
-          this.retryTimer = setTimeout(() => this.connect(), Math.min(3e3, this.retry * 500));
-        } else {
-          this.online = false;
-          this.state = this.room = null;
-          this.show("Connection unavailable", "<p>Check that you opened the multiplayer server URL. Static hosts and the offline file support practice only.</p>" + button("exit", "Return to title"));
-        }
-      };
-    }
-    receive(m) {
-      if (m.type === "error") {
-        this.notify(m.message);
-        if (!this.online && $("connection")) $("connection").textContent = m.message;
-        return;
-      }
-      if (m.type === "welcome") {
-        this.id = m.id;
-        this.name = m.name;
-        this.stats = m;
-        this.retry = 0;
-        this.online = true;
-        this.seq = 0;
-        this.pending = [];
-        set("ng.guest", m.token);
-        return;
-      }
-      if (m.type === "pong") {
-        this.ping = Math.round(performance.now() - m.stamp);
-        return;
-      }
-      if (m.type === "list") {
-        this.state = this.room = this.previous = null;
-        const st = this.stats;
-        this.show("Online / " + safe(this.name), `<div class="arenaGrid"><section><h3>Create room</h3>${options()}
-    <label class="row">Invite only<input type="checkbox" id="private"></label>
-    <label class="row">Fill empty PvP slots with AI<input type="checkbox" id="fill"></label>
-    <div class="actions">${button("create", "Create", "primary")}</div></section><section>
-    <div class="bar"><h3>Public rooms</h3>${button("list", "Refresh")}</div>
-    ${m.rooms.map((r) => `<div class="row"><span>${modes[r.mode][0]} / ${r.members.length} waiting</span>${button("join:" + r.code, "Join " + r.code)}</div>`).join("") || "<p>No open public rooms.</p>"}
-    <label class="row">Invite code<input id="invite" maxlength="8"></label><div class="actions">${button("join", "Join with code")}</div></section></div>
-    <hr><h3>Server leaders \xB7 Your XP ${st.xp}</h3>
-    ${st.leaders.map((p, j) => `<div class="row">${j + 1} \xB7 ${safe(p.name)} #${p.id.slice(0, 4)} <strong>${p.xp} XP</strong></div>`).join("") || "<p>Complete a match to earn server XP.</p>"}
-    <h3>Match history</h3>${history(st.history)}`);
-        return;
-      }
-      if (m.type === "room") {
-        const r = this.room = m.room, me = r.members.find((a) => a.id === this.id);
-        this.state = null;
-        this.show(modes[r.mode][0] + " / " + r.code, `<span class="label">${arenas[r.map]} \xB7 ${r.private ? "Private" : "Public"} \xB7 ${r.fill ? "AI fill enabled" : "Humans only"} \xB7 Friendly fire ${r.friendly ? "on" : "off"}</span>
-    <p>${modes[r.mode][2]}. Share invite code <b class="gold">${r.code}</b> with your squad. ${r.members.length}/${modes[r.mode][1]} slots occupied.</p>
-    ${r.members.map((p) => `<div class="row"><b>${safe(p.name)} ${p.id === r.owner ? "\xB7 HOST" : ""} ${p.id === this.id ? "\xB7 YOU" : ""}</b><span class="label">${p.offline ? "Disconnected" : p.ready ? "Ready" : "Waiting"}</span></div>`).join("")}
-    <div class="actions">${button("leave", "Leave")}${button("ready", me.ready ? "Unready" : "Ready", "primary")}${r.owner === this.id ? button("start", "Launch match") : ""}</div>`);
-        return;
-      }
-      if (m.type === "frame") {
-        if (!m.full && (!this.state || m.data.tick !== this.state.tick + 1)) {
-          this.send({ type: "sync" });
-          return;
-        }
-        if (m.stats) this.stats = m.stats;
-        this.frame(m.full ? m.data : { ...this.state, ...m.data });
-      }
-    }
-    action(act) {
-      const [, k, arg] = act.split(":");
-      if (k === "exit") {
-        this.stop();
-        return;
-      }
-      if (k === "connect") {
-        this.connect();
-        return;
-      }
-      if (k === "practice") {
-        this.id = "local";
-        this.local = new Arena({ ...config(), seed: String(Date.now()), fill: true }, [{ name: "You", id: this.id }]);
-        this.local.wait = 50;
-        this.pending = [];
-        this.seq = 0;
-        this.frame(this.local.snapshot());
-        return;
-      }
-      if (k === "create") this.send({ type: k, ...config(), private: $("private").checked, fill: $("fill").checked });
-      else if (k === "join") this.send({ type: k, code: arg || $("invite").value.trim() });
-      else if (k === "ready") this.send({ type: k, ready: !this.room.members.find((p) => p.id === this.id).ready });
-      else if (k === "transfer") {
-        const me = this.me, team = this.state.players.filter((p) => p !== me);
-        const to = arg === "core" ? "core" : team[Number(arg)]?.id;
-        if (this.local) this.local.transfer(this.id, to, 5, me.trade + 1);
-        else this.send({ type: k, amount: 5, to, nonce: me.trade + 1 });
-      } else this.send({ type: k });
-    }
-    frame(state) {
-      const first = !this.state;
-      this.previous = this.state;
-      this.state = state;
-      this.lastFrame = performance.now();
-      const me = this.me = state.players.find((p) => p.id === this.id);
-      if (first) {
-        this.walls = terrain(state.map);
-        this.acc = 0;
-        this.lastPing = 0;
-        this.fire = false;
-        $("home").hidden = $("overlay").hidden = true;
-        $("hud").hidden = false;
-        $("hud").inert = false;
-        $("hud").innerHTML = `<div class="matchTop" id="matchTop"></div><div class="matchInfo" id="matchInfo"></div><div class="matchKeys" id="matchKeys"></div><div class="matchLeave">${button("exit", "Leave")}</div>
-    <div class="matchTrade">${state.mode === "coop" ? button("transfer:core", "Deposit 5 metal") + state.players.filter((p) => p !== me).map((p, j) => button("transfer:" + j, "Give 5 \xB7 " + safe(p.name))).join("") : ""}</div>`;
-      }
-      if (state.result) {
-        if (this.previous?.result) return;
-        if (this.local) {
-          this.history.unshift({ result: state.result, mode: state.mode, kills: me.kills, deaths: me.deaths });
-          set(recordKey, JSON.stringify(this.history.slice(0, 25)));
-        }
-        this.show("Match report", `<h2 class="cyan">${safe(state.result)}</h2><p>${modes[state.mode][0]} \xB7 ${this.local ? "Practice" : "Online"} \xB7 ${state.mode === "coop" ? state.wave + " waves" : state.score.join(" / ")}</p>
-    ${[...state.players].sort((a, b) => b.kills - a.kills).map((p) => `<div class="row"><b>${safe(p.name)}</b><span>${p.kills} K / ${p.deaths} D</span></div>`).join("")}<div class="actions">${button("exit", "Title")}${this.local ? "" : button("leave", "Room browser", "primary")}</div>`);
-        return;
-      }
-      this.pending = this.pending.filter((i) => i.seq > me.seq);
-      this.predicted = { ...me };
-      if (me.hp > 0 && !state.wait) for (const i of this.pending) movePilot(this.predicted, i, this.walls);
-      if (this.previous && this.previous.players.find((p) => p.id === me.id)?.hp > me.hp) this.audio.play("hurt");
-      const coop = state.mode === "coop";
-      $("matchTop").textContent = modes[state.mode][0] + "  /  " + (coop ? "Wave " + state.wave + "/5 \xB7 Core " + state.core + " \xB7 " + state.stock + " metal" : state.mode === "royale" ? state.players.filter((p) => p.hp > 0).length + " alive" : state.score.join(" : ")) + "   \xB7   " + Math.max(0, state.remaining) + "s";
-      $("matchKeys").textContent = state.wait ? "Round " + state.round + " in " + Math.ceil(state.wait / 25) : !me.hp ? coop ? "Down \xB7 Ally must hold E nearby" : "Spectating \xB7 " + (state.mode === "team" ? "Respawn " + Math.ceil(me.respawn) : "Eliminated") : coop ? "B Place turret (20) \xB7 Hold E revive / repair \xB7 Pack " + me.metal + "   " + state.lastTrade : "WASD Move  \xB7  Hold fire to shoot  \xB7  " + me.kills + " eliminations";
-    }
-    update(dt, keys2, mouse2, fps2) {
-      if (!this.state || this.state.result) return;
-      const s = this.state, now = performance.now(), axis = (a, b) => +keys2.has(a) - keys2.has(b);
-      const focus = this.me.hp ? this.predicted : s.players.find((p) => p.hp) || this.me;
-      const camera = drawArena(this.view, s, this.previous, this.predicted, focus, this.walls, mouse2, clampFraction((now - this.lastFrame) / 40));
-      this.acc += dt;
-      while (this.acc >= STEP) {
-        this.acc -= STEP;
-        const msg = { type: "input", seq: ++this.seq, dx: axis("KeyD", "KeyA"), dy: axis("KeyS", "KeyW"), a: camera, fire: this.fire, action: keys2.has("KeyE"), build: keys2.has("KeyB") };
-        if (this.local) {
-          this.local.accept(this.id, msg);
-          this.local.step();
-          this.frame(this.local.snapshot());
-          if (this.state.result) return;
-        } else if (this.socket?.readyState === 1) {
-          this.send(msg);
-          this.pending.push(msg);
-          if (this.pending.length > 15) this.pending.shift();
-          if (this.me.hp && !s.wait) movePilot(this.predicted, msg, this.walls);
-        }
-        if (this.fire && this.me.hp && !s.wait && now - (this.lastShot || 0) > 180) {
-          this.audio.play("gun");
-          this.lastShot = now;
-        }
-      }
-      if (!this.local && now - this.lastPing > 1400) {
-        this.send({ type: "ping", stamp: now });
-        this.lastPing = now;
-      }
-      if (now - this.traffic >= 1e3) {
-        this.rate = (this.received + this.sent) / (now - this.traffic);
-        this.traffic = now;
-        this.received = this.sent = 0;
-      }
-      $("matchInfo").textContent = (this.local ? "PRACTICE" : this.socket?.readyState === 1 ? this.ping + " ms" : "Reconnecting") + "   /   " + Math.ceil(this.me.hp) + " HP" + (this.settings.debug ? " \xB7 " + Math.round(fps2) + " FPS \xB7 " + (dt * 1e3).toFixed(1) + " ms \xB7 25 Hz \xB7 " + (this.rate || 0).toFixed(1) + " KB/s \xB7 " + s.players.filter((p) => !p.ai).length + " humans \xB7 " + (s.foes.length + s.players.length + s.shots.length) + " entities" : "");
-    }
-  };
-  var clampFraction = (n) => Math.max(0, Math.min(1, n));
 
   // src/operators.js
   var classes = [
@@ -2132,6 +1149,1694 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     return true;
   }
 
+  // src/frontier.js
+  var houses = [
+    ["Neon Vanguard", "Marshal Vega", "#3ee4ff", "Fortify the bridges", 0, 1, "We trade steel for safe passage. Protect the line."],
+    ["Machine Collective", "Node 47", "#c493ff", "Reclaim the grid", 1, 0, "Consensus favors synthesis. Resistance raises our price."],
+    ["Crimson Syndicate", "Rook", "#ff5272", "Control fuel depots", 4, 4, "Every road pays a toll. Friends get a discount."],
+    ["Forgotten Colonists", "Eli Sol", "#8bfc90", "Revive the green belt", 2, 3, "Our seeds survived the fires. Help us find water."]
+  ];
+  var zones = [
+    ["Hull Nine", "Spaceport hangar", -4096, 3072, 7, 0, 4, "Coolant breach. Stay clear of the engine vents.", "The last shuttle launched empty. The flight recorder still hears breathing."],
+    ["Deep Helix", "Subterranean laboratory", 4096, 1024, 8, 2, 3, "Disable the reactor by purging its three relays.", "The growth tanks were built to preserve memories. One still holds Mira\u2019s voice."],
+    ["Black Vault", "Classified arsenal", 3072, -4096, 9, 4, 1, "Cut the power to unmask the hidden command chamber.", "An empty suit signed the final evacuation order. The operator was already dead."]
+  ];
+  var bosses = [
+    ["LEVIATHAN", 1850, 84, 29, 770, 328, 16, 1.7, "#ff9d38"],
+    ["THE ARCHITECT", 1630, 70, 28, 760, 370, 13, 1.8, "#ba77ff"],
+    ["VOID REAPER", 1440, 132, 24, 785, 224, 14, 1.35, "#fc326e"]
+  ];
+  enemies.push(...bosses);
+  var towns = ["Aegis Station", "Arc Furnace", "Ember Gate", "Moss Landing", "North Ferry", "Spindle", "Starfall", "Old Canal"];
+  var coordinates = [[-1024, 1024], [1536, -1024], [-2048, -1024], [1536, 2048], [-1024, -2048], [2560, 512], [-2048, 2560], [512, 1536]];
+  function initialize(s) {
+    const v = s.v2;
+    if (!v || v.factions.length) return;
+    v.factions = houses.map((h, i) => ({ rep: [10, -28, -16, 5][i], stock: [80, 20, 15, 17, 11, 5], units: 4, tech: 1, allies: [], action: "Gather", turn: 0 }));
+    v.towns = coordinates.map(([x, y], i) => ({ x, y, id: i, owner: i < 4 ? i : -1, name: towns[i], kind: "town", hp: i < 4 ? 150 : 0, buildings: i < 4 ? 1 : 0 }));
+    v.gates = zones.map(([name, , x, y], i) => ({ x, y, name, id: i, kind: "gate" }));
+    const rnd = random(hash(s.seed + "-events"));
+    v.caches = Array.from({ length: 9 }, (_, i) => ({ x: 512 * (Math.floor(rnd() * 15) - 7), y: 512 * (i % 2 ? -1 : 1) * (3 + Math.floor(rnd() * 6)) + 128, name: "Echo " + (i + 1), kind: "echo", id: i }));
+    v.stations = [{ name: "Haven rail", kind: "station", x: 0, y: -192, id: 0 }, ...v.towns.slice(0, 4).map((t, i) => ({ kind: "station", x: t.x, y: t.y + 128, name: t.name + " rail", id: i + 1 }))];
+    v.route = null;
+    v.fields = [];
+    v.market = { stock: [120, 20, 15, 16, 13, 7], rep: 0 };
+  }
+  function factionTurn(g) {
+    const { s } = g, v = s.v2;
+    for (const [i, f] of v.factions.entries()) {
+      const h = houses[i], own = v.towns.filter((t) => t.owner === i), rnd = random(hash(s.seed + ":" + i + ":" + f.turn++));
+      const goodsRate = 1 + own.reduce((n, t) => n + t.buildings, 0);
+      for (let j = 0; j < 6; j++) f.stock[j] = Math.min(300, f.stock[j] + (j === h[4] ? goodsRate * 2 : j === 0 ? goodsRate : 1));
+      const ally = v.factions[(i + 1) % 4];
+      if (f.turn % 7 === 0 && i % 2 === 0) {
+        const accord = Math.abs(ally.units - f.units) <= 2 && f.stock[h[4]] > 5;
+        f.allies = accord ? [i + 1] : [];
+        ally.allies = accord ? [i] : [];
+      }
+      if (f.allies.length) {
+        const partner = v.factions[f.allies[0]], product = h[4];
+        if (f.stock[product] > 2) {
+          f.stock[product] -= 2;
+          partner.stock[product] += 2;
+        }
+      }
+      const damaged = own.find((t) => t.hp < 120);
+      if (damaged && f.stock[0] >= 6) {
+        f.stock[0] -= 6;
+        damaged.hp += 40;
+        f.action = "Rebuilding " + damaged.name;
+      } else if (f.turn % 4 === 0 && f.tech < 8 && f.stock[2] >= 4) {
+        f.stock[2] -= 4;
+        f.tech++;
+        f.action = "Researching weapons";
+      } else if (f.units < 4 + f.tech && f.stock[0] >= 8) {
+        f.units++;
+        f.stock[0] -= 8;
+        f.action = "Recruiting";
+      } else if (own.some((t) => t.buildings < 4) && f.turn % 3 === 0 && f.stock[0] >= 12) {
+        const t = own.find((a) => a.buildings < 4);
+        t.buildings++;
+        f.stock[0] -= 12;
+        t.hp += 25;
+        f.action = "Building at " + t.name;
+      } else {
+        const available = v.towns.filter((t) => t.owner !== i && !f.allies.includes(t.owner));
+        const neutral2 = available.filter((t) => t.owner === -1);
+        const rivals = neutral2.length ? neutral2 : available;
+        const rated = rivals.map((t) => {
+          const foe = v.factions[t.owner];
+          const reach = own.length ? Math.min(...own.map((a) => dist(a, t))) : dist(v.towns[i], t);
+          const strategy = [t.buildings * 9, (foe?.tech || 1) * 4, -t.hp * 0.21, -reach * 0.012][i];
+          return { town: t, score: strategy + 12 * rnd() - reach * 3e-3 };
+        });
+        const target = rated.sort((a, b) => b.score - a.score)[0]?.town;
+        if (!target) continue;
+        const defender = v.factions[target.owner];
+        if (defender && defender.units > f.units + 1) {
+          f.action = "Retreating";
+          f.units++;
+          continue;
+        }
+        if (defender) {
+          target.hp -= 10 + f.tech * 6 + f.units * 4;
+          f.units = Math.max(0, f.units - 2);
+          defender.units = Math.max(0, defender.units - 1);
+          defender.action = "Defending " + target.name;
+        }
+        f.action = "Assault on " + target.name;
+        if (target.hp <= 0) {
+          target.owner = i;
+          target.hp = 155;
+          target.buildings = 1;
+          f.action = "Secured " + target.name;
+        }
+      }
+    }
+    for (const t of v.towns) {
+      if (t.owner < 0 || dist(t, s.p) > 820) continue;
+      const owner = v.factions[t.owner];
+      if (owner.rep < 0 && owner.units && s.bots.filter((e) => e.outpost === t.id).length < 2) {
+        const point2 = g.free(t, 105);
+        g.spawn(houses[t.owner][5], point2.x, point2.y, { faction: t.owner, outpost: t.id, max: 70 + owner.tech * 22, hp: 70 + owner.tech * 22, alert: 5 });
+      }
+      if (owner.rep >= 0) {
+        for (const e of s.bots) if (e.outpost === t.id && e.faction === t.owner) {
+          e.hp = 0;
+          g.burst(e.x, e.y, houses[t.owner][2], 6);
+        }
+      }
+      if (owner.rep >= 25) {
+        for (const e of s.bots) if (e.faction !== t.owner && dist(e, t) < 425) g.hit(e, 35 + owner.tech * 15);
+      }
+    }
+  }
+  function diplomacy(g, i, act) {
+    const f = g.s.v2.factions[i];
+    if (!f) return;
+    if (act === "aid" && g.pay([10, 0, 0, 2])) {
+      f.rep = Math.min(100, f.rep + 18);
+      f.stock[0] += 10;
+      f.stock[3] += 2;
+    } else if (act === "sabotage" && g.pay([0, 8])) {
+      f.units = Math.max(0, f.units - 3);
+      f.rep = Math.max(-100, f.rep - 25);
+      for (const t of g.s.v2.towns) if (t.owner === i) t.hp = Math.max(1, t.hp - 50);
+    } else return;
+    g.notify(f.rep >= 25 ? "Alliance active \xB7 Defensive fire online" : "Reputation " + f.rep);
+  }
+  function quote(g, i, buy, house = -1) {
+    const v = g.s.v2, f = v.factions[house] || v.market;
+    const base = [1, 2, 4, 3, 3, 12][i];
+    const value = Math.max(2, Math.ceil(base * (1 + (18 - Math.min(36, f.stock[i])) / 42) * (1 - f.rep * 2e-3) * (houses[house]?.[4] === i ? 0.75 : 1)));
+    return buy ? value : Math.max(1, value - 2);
+  }
+  function exchange(g, kind, id, house, nonce) {
+    const { s } = g, { v2: v, p, stock } = s, f = v.factions[house] || v.market;
+    if (!Number.isInteger(house) || house < -1 || house > 3) return false;
+    if (!Number.isSafeInteger(nonce) || nonce !== v.historySequence + 1 || !Number.isInteger(id)) return false;
+    let cost2 = 0, desc = "";
+    const buy = kind === "buy";
+    if ((buy || kind === "sell") && id > 0 && goods[id]) {
+      cost2 = quote(g, id, buy, house) * (buy ? 1 : -1);
+      if (buy && (stock[id] >= g.cap || f.stock[id] < 1) || !buy && (!stock[id] || f.stock[0] < -cost2) || stock[0] < cost2 || stock[0] - cost2 > g.cap) return false;
+      f.stock[id] += buy ? -1 : 1;
+      stock[id] += buy ? 1 : -1;
+      desc = (buy ? "Buy " : "Sell ") + goods[id];
+    } else if (["purchase", "vend"].includes(kind) && id >= 5 && weapons[id]) {
+      const take = kind === "purchase";
+      cost2 = (26 + tiers.indexOf(weapons[id][4]) * 14) * (take ? 1 : -0.5);
+      if (p.weapons.includes(id) === take || stock[0] < cost2 || stock[0] - cost2 > g.cap || f.stock[0] < -cost2 || v.reload > 0) return false;
+      if (take) {
+        p.weapons.push(id);
+        gear(s, id);
+        p.weapon = id;
+      } else {
+        p.weapons = p.weapons.filter((w) => w !== id);
+        if (p.weapon === id) p.weapon = 0;
+        delete v.equipment[id];
+      }
+      desc = (take ? "Acquire " : "Sell ") + weapons[id][0];
+    } else if (kind === "commission" && id === 0 && p.med + p.cell < g.pack && stock[0] >= 12) {
+      cost2 = 12;
+      p.med++;
+      desc = "Commission medkit";
+    } else return false;
+    stock[0] -= cost2;
+    f.stock[0] += cost2;
+    v.historySequence = nonce;
+    v.history.unshift(desc + " \xB7 " + (cost2 > 0 ? "\u2212" : "+") + Math.abs(cost2) + " metal");
+    v.history.length = Math.min(20, v.history.length);
+    g.sound("pickup");
+    return true;
+  }
+  function markers(v) {
+    if (!v) return [];
+    return [...v.towns, ...v.stations, ...v.gates, ...v.caches, ...v.route?.keys || []];
+  }
+  function travel(g, id) {
+    const v = g.s.v2, station = v.stations[id];
+    if (v.ride !== -1 || !station || !v.activated.includes(id) || !v.stations.some((o) => dist(o, g.s.p) < 96 && v.activated.includes(o.id)) || v.route) return false;
+    if (g.world.collision(station.x, station.y, 24)) return false;
+    g.s.p.x = station.x;
+    g.s.p.y = station.y;
+    g.load();
+    g.scan();
+    g.sound("level");
+    return true;
+  }
+  function encounter(g, o) {
+    const { s } = g, v = s.v2;
+    if (o.kind === "station") {
+      if (!v.activated.includes(o.id)) v.activated.push(o.id);
+      g.events.open?.("rail", o);
+    } else if (o.kind === "town") {
+      if (o.owner < 0) g.notify("Abandoned outpost \xB7 Territory unclaimed");
+      else g.events.open?.("trade", o);
+    } else if (o.kind === "echo") {
+      v.logs.push(o.name + " \xB7 " + ["We marked a safe railway below Haven.", "Warden holds the western factories.", "The shipyards went dark at 03:12.", "Three relays guard the vault."][o.id % 4]);
+      v.caches.splice(v.caches.indexOf(o), 1);
+      g.collect([24, 10, 4, 6, 2, 1]);
+      g.xp(55);
+      g.notify("Terminal log recovered \xB7 See Journal");
+      for (let j = 0; j < 3; j++) {
+        const q = g.free(o, 210);
+        g.spawn(j, q.x, q.y, { alert: 5 });
+      }
+    } else if (o.kind === "gate") {
+      if (v.cleared.includes(o.id)) {
+        g.notify("Vault cleared \xB7 Reward secured");
+        return true;
+      }
+      if (v.route) {
+        g.notify("Finish or abandon your active expedition first");
+        return true;
+      }
+      const zone = zones[o.id], keys2 = [];
+      for (let k = 0; k < o.id + 2; k++) {
+        const angle2 = k * Math.PI * 2 / (o.id + 2);
+        const node2 = { index: k, kind: "key", name: ["Salvage flight recorder", "Purge cooling relay", "Disarm vault lock"][o.id], x: o.x + Math.round(Math.cos(angle2) * 256), y: o.y + Math.round(Math.sin(angle2) * 256) };
+        keys2.push(node2);
+        for (let j = 0; j < 2; j++) {
+          const pt = g.free(node2, 95);
+          g.spawn(zone[5 + j], pt.x, pt.y, { alert: 4, sector: o.id, squad: "vault-" + o.id, wing: j ? 1 : -1 });
+        }
+      }
+      v.route = { id: o.id, keys: keys2, started: s.time };
+      g.notify(zone[7]);
+      s.mark = null;
+    } else if (o.kind === "key") {
+      const route = v.route;
+      if (route.id === 1 && route.keys[0] !== o) {
+        g.notify("Purge relays in order \xB7 Follow the gold marker");
+        return true;
+      }
+      if (route.id === 2 && s.bots.some((e) => e.hp > 0 && e.sector === 2 && dist(e, o) < 155)) {
+        g.notify("Destroy nearby sentries before disarming the lock");
+        return true;
+      }
+      v.route.keys.splice(v.route.keys.indexOf(o), 1);
+      g.collect([8, 4, 3, 1]);
+      g.xp(30);
+      if (!v.route.keys.length) {
+        const id = v.route.id, gate = v.gates[id];
+        g.spawn(zones[id][4], gate.x, gate.y, { alert: 30 });
+      }
+    } else return false;
+    return true;
+  }
+  function bossReward(g, e) {
+    const v = g.s.v2, id = e.type - 7, zone = zones[id];
+    if (!v || !zone || v.cleared.includes(id)) return;
+    v.cleared.push(id);
+    v.route = null;
+    v.fields = [];
+    v.logs.push(zone[0] + " \xB7 " + zone[8]);
+    const w = [16, 19, 13][id];
+    if (!g.s.p.weapons.includes(w)) g.s.p.weapons.push(w);
+    gear(g.s, w).rank = 4;
+    g.notify("Recovered " + weapons[w][0] + " Mk IV");
+    g.collect([38, 20, 8, 11, 4, 4]);
+  }
+  function tactics(g, e, dt) {
+    const { s } = g, v = s.v2, p = s.p;
+    if (e.type < 7 || !v) return;
+    e.special = (e.special ?? 2) - dt;
+    if (e.special > 0) return;
+    if (!e.warn) {
+      e.warn = { x: p.x, y: p.y };
+      e.special = 1.15;
+      e.veiled = e.type === 9;
+      g.sound("alert");
+      return;
+    }
+    const target = e.warn;
+    e.special = 5 - e.phase * 0.72 - Math.min(0.6, v.mastery[p.weapon] / 300);
+    e.warn = null;
+    e.veiled = false;
+    if (e.type === 7) {
+      const a = Math.atan2(target.y - e.y, target.x - e.x);
+      for (let j = 0; j < 45 && dist(e, target) > 12; j++) g.world.move(e, Math.cos(a) * 7, Math.sin(a) * 7, e.r);
+      if (dist(p, target) < 110) g.hurt(34);
+      g.explode(target, 110, "#ff8932");
+      for (const b of [...s.base]) if (dist(target, b) < 110) g.hurt(110, b);
+    } else if (e.type === 8) {
+      v.fields.push({ ...target, until: s.time + 9 });
+      g.explode(target, 98, "#bf6aff");
+    } else {
+      const spot = g.free(target, 64);
+      e.x = spot.x;
+      e.y = spot.y;
+      for (let j = 0; j < e.phase; j++) {
+        const a = g.free(e, 125);
+        g.spawn(4, a.x, a.y, { hp: 1, alert: 6, decoy: true });
+      }
+      if (dist(p, target) < 88) g.hurt(21);
+      g.explode(target, 88, "#d02aff");
+    }
+  }
+  function frontierStep(g, dt) {
+    const { s } = g, v = s.v2;
+    if (!v) return;
+    if (s.tick > 0 && s.tick % 12 === 0 && v.turn !== s.tick) {
+      factionTurn(g);
+      v.turn = s.tick;
+    }
+    if (v.fields.length) v.fields = v.fields.filter((a) => a.until > s.time);
+    if (v.fields.some((o) => dist(s.p, o) < 98)) g.hurt(13 * dt);
+    if (v.route) {
+      const id = v.route.id, o = v.gates[id];
+      if (dist(s.p, o) > 700) {
+        s.bots = s.bots.filter((e) => e.type !== 7 + id && e.sector !== id);
+        v.route = null;
+        v.fields = [];
+        g.notify("Expedition abandoned \xB7 Return to the beacon");
+      } else if (hazards(s).some((a) => dist(a, s.p) < 53)) g.hurt((9 + 4 * id) * dt);
+    }
+  }
+  function hazards(s) {
+    const v = s.v2;
+    if (!v?.route) return [];
+    const { x, y, id } = v.gates[v.route.id];
+    return Array.from({ length: 3 + id }, (_, k) => ({ x: x + Math.cos(k * Math.PI * 2 / (3 + id) + s.time * 0.24 * id) * 155, y: y + Math.sin(k * Math.PI * 2 / (3 + id) + s.time * 0.24 * id) * 155 }));
+  }
+
+  // src/vehicles.js
+  var chassis = [
+    ["Cybercycle", 450, 650, 17, 160, 0.15, 85, 21, 0.12, 25, [18, 3, 0, 2, 1]],
+    ["Armored rover", 294, 406, 23, 430, 0.42, 120, 52, 0.27, 90, [38, 4, 0, 6, 3]],
+    ["Hoverboard", 360, 510, 15, 100, 0.05, 120, 31, 0.18, 12, [16, 10, 2, 1]],
+    ["Combat mech", 217, 750, 24, 520, 0.46, 120, 85, 0.41, 44, [55, 14, 6, 6, 3, 1]],
+    ["Siege tank", 177, 218, 28, 740, 0.61, 105, 155, 0.85, 120, [74, 14, 2, 9, 5, 2]]
+  ];
+  var paints = ["#28f4ff", "#ff3985", "#ffb84b", "#ab8cff", "#7ce879"];
+  var mount = (s) => s.v2?.fleet[s.v2.ride];
+  function vehicle(g, action2, index2) {
+    const { s } = g, { v2: v, p } = s;
+    if (!v || g.dead) return false;
+    if (action2 === "order") {
+      if (!Number.isInteger(index2) || index2 < 0) return false;
+      const model = chassis[index2];
+      if (!model || v.fleet.length >= 8 || !g.can(model[10])) return false;
+      const a2 = g.free(p, 82);
+      if (g.world.collision(a2.x, a2.y, model[3]) || dist(p, a2) > 135 || v.fleet.some((f2) => dist(f2, a2) < 45)) return false;
+      g.pay(model[10]);
+      v.fleet.push({ ...a2, type: index2, hp: model[4], fuel: model[6], cargo: 0, paint: index2, vx: 0, vy: 0, heading: 0 });
+      g.notify("Vehicle delivered \xB7 press V to board");
+      return true;
+    }
+    if (action2 === "toggle") {
+      if (v.ride !== -1) {
+        const f2 = mount(s);
+        f2.vx = f2.vy = 0;
+        v.ride = -1;
+        return true;
+      }
+      let best = 108;
+      for (const [id, other] of v.fleet.entries()) if (dist(p, other) < best && g.world.clear(p, other)) {
+        best = dist(p, other);
+        index2 = id;
+      }
+      action2 = "board";
+    }
+    const f = v.fleet[index2];
+    if (!f || dist(f, p) > 135) return false;
+    const a = chassis[f.type];
+    if (action2 === "board" && v.ride === -1 && g.world.clear(p, f)) {
+      p.x = f.x;
+      p.y = f.y;
+      v.ride = index2;
+      p.dodge = 0;
+    } else if (action2 === "paint") f.paint = (f.paint + 1) % paints.length;
+    else if (action2 === "repair" && f.hp < a[4] && g.pay([Math.ceil((a[4] - f.hp) / 35)])) f.hp = a[4];
+    else if (action2 === "refill" && f.fuel < a[6] && g.pay(f.type === 2 || f.type === 3 ? [0, 5] : [0, 0, 0, 0, 2])) f.fuel = a[6];
+    else if (action2 === "load" && f.cargo < a[9] && s.stock[0] > 0) {
+      const n = Math.min(10, a[9] - f.cargo, s.stock[0]);
+      s.stock[0] -= n;
+      f.cargo += n;
+    } else if (action2 === "unload" && f.cargo > 0 && g.cap > s.stock[0]) {
+      const n = Math.min(10, g.cap - s.stock[0], f.cargo);
+      s.stock[0] += n;
+      f.cargo -= n;
+    } else return false;
+    return true;
+  }
+  function drive(g, i, dt) {
+    const { p } = g.s, f = mount(g.s), a = chassis[f.type];
+    const dx = i.dx || 0, dy = i.dy || 0, n = Math.max(1, Math.hypot(dx, dy)), top = f.fuel > 0 ? a[1] : 0;
+    const ease = 1 - Math.exp(-dt * a[2] / a[1] * (f.type === 2 ? 1.2 : 2.6));
+    f.vx += (dx / n * top - f.vx) * ease;
+    f.vy += (dy / n * top - f.vy) * ease;
+    if (Math.hypot(f.vx, f.vy) > 10) {
+      f.heading = Math.atan2(f.vy, f.vx);
+      g.world.move(p, f.vx * dt, f.vy * dt, a[3]);
+      f.fuel = Math.max(0, f.fuel - dt);
+      f.x = p.x;
+      f.y = p.y;
+      if ((f.engine = (f.engine || 0) - dt) < 0) {
+        g.sound("engine", f.type);
+        f.engine = 0.22;
+      }
+    }
+    i.dodge = false;
+    if (i.attack) mountedShot(g);
+  }
+  function mountedShot(g) {
+    const { p } = g.s, f = mount(g.s), a = chassis[f.type];
+    if (p.cd > 0 || f.fuel <= 0) return;
+    p.cd = a[8];
+    f.fuel = Math.max(0, f.fuel - 0.2);
+    g.fire(p, p.angle, 810, a[7], paints[f.paint], false, f.type > 2 ? 100 : 0);
+    g.sound("gun", f.type + 3);
+  }
+  function impact(g, n) {
+    const s = g.s, v = s.v2, f = mount(s);
+    f.hp -= n * (1 - chassis[f.type][5]);
+    if (f.hp <= 0) {
+      g.explode(f, 128, "#ff7134");
+      v.fleet.splice(v.ride, 1);
+      v.ride = -1;
+      s.p.immune = 1;
+      g.notify("Vehicle destroyed \xB7 cargo lost");
+    }
+  }
+
+  // src/sprites.js
+  function sprites({ path: path2, rect: rect2, ring: ring2, plate: plate2, text: text2, glow: glow2, local: local2, ink: ink2 }) {
+    const steel = "#466181", edge = "#9eb7c9";
+    const signs = { station: "\u2194", town: "$", gate: "\u25BC", echo: "\u2261", key: "\u2726" };
+    function pilot(c2, s) {
+      const { v2: v, p, time: time2 } = s, a = v.look, w = p.weapon;
+      const tint = appearance.theme[a.theme], eye = appearance.eyes[a.eyes], shell = ["#203550", "#566683", "#c3e2ef"][a.outfit];
+      const stride = p.motion ? Math.sin(p.walk) * (3 + p.motion * 2) : 0, recoil = Math.max(0, 1 - (weapons[w][2] - p.cd) * 10);
+      const suit = [1, 1.15, 0.92][a.body] * (a.cls === 0 ? 1.12 : 1);
+      if (buff(s, "haste") || p.dodge > 0) for (let k = 1; k < 4; k++) {
+        ring2(p.x - (p.dx || Math.cos(p.heading || 0)) * k * 14, p.y - (p.dy || Math.sin(p.heading || 0)) * k * 14, 18 - k * 3, tint + "33");
+      }
+      local2(p.x, p.y, p.heading || 0);
+      if (buff(s, "cloak")) c2.globalAlpha = 0.42;
+      for (const d of [-1, 1]) {
+        plate2(d * stride - 3, d * 9, 22, 10, 3, "#12213a", ink2, 2);
+        plate2(d * stride + 2, d * 9, 12, 9, 3, steel, ink2, 1.5);
+        rect2(d * stride + 3, d * 9 - 4, 2, 7, tint);
+      }
+      c2.restore();
+      local2(p.x, p.y - 1, p.angle + (p.dodge ? Math.PI * p.dodge * 9 : 0));
+      if (buff(s, "cloak")) c2.globalAlpha = 0.6;
+      c2.scale(suit, suit * (1 + 0.022 * Math.sin(time2 * 3)));
+      if (a.accessory === 0 || a.cls === 1) {
+        const t = 3 * Math.sin(time2 * 5) + stride * 0.35;
+        path2([-2, -12, -20, -9, -38 + t, 2 + t, -28, 2 + t, -36, 11 + t, -12, 8], a.cls === 1 ? "#9345ae" : tint, ink2, 1.8);
+        path2([-14, -3, -31, 4 + t], null, "#ffffffa6", 1.5);
+      }
+      if (a.accessory === 2) ring2(0, 0, 24, null, tint, 1.2, time2, time2 + 5);
+      if (a.cls === 3) plate2(-7, -15, 28, 6, 2, edge, ink2);
+      if (a.cls === 4) {
+        rect2(-19, -5, 5, 10, "#f5ffff");
+        rect2(-22, -2, 11, 4, "#fff");
+      }
+      plate2(-2, 0, 28, 33, 8, shell, ink2, 2);
+      for (const d of [-1, 1]) {
+        plate2(-2, d * 14, 16 + a.armor * 3, 10, 3, shell, ink2, 2);
+        rect2(-6, d * 14 - 3, 7 + p.armor, 2, tint);
+        if (a.cls === 5) path2([-4, d * 12, -19, d * 23, -5, d * 18], steel, tint, 1);
+        if (a.cls === 2) ring2(-10, d * 14, 4, tint, ink2);
+        if (a.cls === 0) rect2(-11, d * 14 - 3, 2, 6, edge);
+      }
+      if (buff(s, "guard") || a.cls === 0 && p.shield > 0) ring2(0, 0, 29, null, tint, buff(s, "guard") ? 4 : 1, -1.16, 1.16);
+      local2(13 - recoil * 4, 8, v.reload > 0 ? -0.4 - Math.sin(v.reload * 3) : w === 1 ? 1 - recoil * 2.8 : 0);
+      if (w === 1) {
+        path2([0, -3, 37, -3, 47, 0, 35, 3, 0, 3], eye, "#f3feff");
+        plate2(5, 0, 5, 16, 2, steel, ink2);
+      } else {
+        const n = 14 + guns[w][2] * 0.011 + w % 3 * 3, mod = v.equipment[w].mod;
+        plate2(7, 0, 21, guns[w][3] > 2 ? 13 : 10, 2, steel, ink2, 2);
+        plate2(n - 5, 0, 16, 6, 1, ink2, edge);
+        rect2(2, -2, n - 9, 3, guns[w][1] === 2 ? "#fc5aff" : tint);
+        if (mod === 1) plate2(n, 0, 10, 8, 2, steel, tint);
+        if (mod === 2) ring2(n - 9, 0, 5, "#fa33aa", ink2);
+        if (mod === 3 || v.reload > 0) rect2(5, v.reload > 0 ? 6 + Math.sin(v.reload * 3) * 9 : 4, 7, 5, tint);
+        if (recoil > 0.25) {
+          path2([n, -1, n + 9, -7, n + 8, -3, n + 23 * recoil, 1, n + 7, 3, n + 10, 7, n, 2], "#fff5ab");
+          glow2(n + 6, 0, 72, "#ff9841", 0.8);
+        }
+        if (v.charge) glow2(n, 0, 23 + v.charge * 24, tint, 0.95);
+      }
+      c2.restore();
+      ring2(0, 0, 12, ink2);
+      if (a.helmet === 2) {
+        plate2(0, 0, 20, 21, 5, shell, edge);
+        rect2(-6, -9, 2, 18, tint);
+      } else {
+        const hair = appearance.hairColor[a.hairColor];
+        plate2(1, 0, [19, 17, 20][a.face], 19, 6, appearance.skin[a.skin]);
+        path2([-10, -7, 4, -10, 9, -6, 3, -3, 6, 7, -4, 11, -11, 5], hair, ink2);
+        if (a.hair === 1) rect2(-13, -3, 18, 6, tint);
+        if (a.hair === 2) ring2(-2, 0, 8, hair, edge);
+        if (a.hair === 3) for (let d of [-1, 1]) path2([-6, 4 * d, -13, 6 * d, -20, (5 + stride * 0.28) * d], null, hair, 5);
+      }
+      if (a.accessory === 1) rect2(-6, -13, 10, 4, tint);
+      if (a.helmet) plate2(8, 0, 6, 18, 2, ink2);
+      for (let d of [-1, 1]) rect2(8, d * 4 - (a.helmet ? 3 : 1), 3, a.helmet ? 6 : 2, eye);
+      glow2(10, 0, 16, eye, 0.46);
+      c2.restore();
+    }
+    function vehicle2(c2, f, s, boarded) {
+      const t = f.type, col = paints[f.paint], a = f.heading, moving = boarded && Math.hypot(f.vx, f.vy) > 15;
+      local2(f.x, f.y, a);
+      const w = [14, 36, 12, 37, 46][t];
+      plate2(-3, 5, 64, w + 10, 8, "#01061699");
+      if (t === 1 || t === 4) for (const d of [-1, 1]) {
+        plate2(0, d * w / 2, 59, 13, 3, ink2, steel, 2);
+        for (let i = 0; i < 7; i++) rect2(i * 8 - 26, d * w / 2 - 5, 4, 10, t === 1 && i === 3 ? col : steel);
+      }
+      if (t === 3) for (const d of [-1, 1]) {
+        const dx = moving ? Math.sin(s.time * 11) * 10 * d : 0;
+        plate2(dx, 21 * d, 31, 14, 5, steel, ink2, 3);
+        plate2(dx + 13, 21 * d, 13, 8, 2, col, ink2);
+        plate2(-8, 14 * d, 32, 15, 4, "#25354a", ink2);
+        rect2(12, d * 15 - 2, 23, 5, edge);
+      }
+      if (t === 0) for (let x of [-24, 21]) plate2(x, 0, 21, 12, 4, ink2, edge, 1);
+      plate2(0, 0, t === 0 ? 38 : 57, w, 6, "#25394f", ink2, 3);
+      for (const d of [-1, 1]) {
+        const y = d * w * 0.35;
+        path2([-24, y, 5, y, 24, y * 0.42], null, col, 3);
+        if (moving) {
+          glow2(-30, y, 28, col);
+          rect2(-47, y - 1, 23, 2, col);
+        }
+      }
+      plate2(3, 0, 22, w * 0.53, 4, "#102238", edge, 1.3);
+      rect2(7, -w * 0.19, 4, w * 0.38, col);
+      if (t !== 2) {
+        local2(0, 0, boarded ? s.p.angle - a : 0);
+        plate2(16, 0, t === 4 ? 62 : 45, t === 4 ? 10 : 6, 2, steel, ink2, 2);
+        ring2(0, 0, t === 4 ? 14 : 9, "#223955", col, 2);
+        rect2(0, -2, 10, 4, col);
+        if (boarded && s.p.cd > 0.06) glow2(t === 4 ? 47 : 38, 0, 25, col);
+        c2.restore();
+      }
+      c2.restore();
+      if (boarded && t === 2) pilot(c2, s);
+      if (!boarded && Math.hypot(f.x - s.p.x, f.y - s.p.y) < 108) text2("V  /  BOARD", f.x, f.y - 43, col);
+    }
+    function signal(c2, s, o) {
+      const v = s.v2, town = o.kind === "town", gate = o.kind === "gate";
+      const col = town ? houses[o.owner]?.[2] || "#c0d1da" : gate ? "#ff8f4c" : o.kind === "station" ? "#66ffb0" : "#f9df89";
+      local2(o.x, o.y);
+      if (town) for (let j = 0; j < o.buildings; j++) {
+        local2((j % 2 ? 1 : -1) * 55, j < 2 ? -16 : 31);
+        plate2(0, 0, 38, 44, 7, ink2, steel, 2);
+        plate2(0, -5, 30, 36, 6, "#22334e", edge);
+        rect2(-12, -11, 24, 7, ink2);
+        for (let x = -10; x < 10; x += 5) rect2(x, -10, 3, 5, col);
+        rect2(-15, 6, 30, 3, col);
+        c2.restore();
+      }
+      if (gate || o.kind === "station") {
+        for (let d of [-1, 1]) {
+          plate2(38 * d, 0, 17, 88, 4, steel, ink2, 3);
+          rect2(38 * d - 2, -35, 4, 70, col);
+        }
+        for (let j = 0; j < 6; j++) rect2(-28, j * 12 - 31, 56, 5, "#445473");
+      }
+      glow2(0, 0, 96, col, 0.35);
+      ring2(0, 0, 27, ink2, col, 2);
+      ring2(0, 0, 32, null, col, 3, s.time, 4 + s.time);
+      text2(gate && v.cleared.includes(o.id) ? "\u2713" : signs[o.kind], 0, Math.sin(s.time * 3) * 3, col, 23);
+      const name = o.name.toUpperCase() + (o.kind === "key" ? " 0" + (o.index + 1) : "");
+      plate2(0, -61, 24 + name.length * 8, 23, 4, "#031222e6", col + "77");
+      text2(name, 0, -60, col, 13);
+      c2.restore();
+    }
+    function scene(c2, s, visible) {
+      const v = s.v2;
+      if (!v) return;
+      for (const o of markers(v)) if (visible(o, 130)) signal(c2, s, o);
+      for (const o of v.mines) {
+        ring2(o.x, o.y, 8, ink2, "#ff5b36", 2);
+        glow2(o.x, o.y, 22, "#ff8923");
+      }
+      for (const o of [...v.fields, ...hazards(s)]) {
+        const r = o.until ? 98 : 53, col = ["#ff803a", "#ae74ff", "#e6ff41"][v.route?.id || 0];
+        ring2(o.x, o.y, r, col + "21", col);
+        ring2(o.x, o.y, r - 6, null, col + "a8", 4, s.time * 3, s.time * 3 + 4.9);
+        text2("\u2622", o.x, o.y, col, 27);
+      }
+      for (const f of v.fleet) if (visible(f) && f !== mount(s)) vehicle2(c2, f, s, false);
+    }
+    return { scene, pilot, vehicle: vehicle2 };
+  }
+
+  // src/render.js
+  var TAU = 2 * Math.PI;
+  var C = "#36faff";
+  var P = "#ff386e";
+  var G = "#ffd15f";
+  var ink = "#06101e";
+  var c;
+  var time;
+  var quality = 1;
+  var art = sprites({ rect, ring, plate, path, glow, local, text, ink });
+  function rect(x, y, w, h, f) {
+    c.fillStyle = f;
+    c.fillRect(x, y, w, h);
+  }
+  function path(points, f, l, w = 1) {
+    c.beginPath();
+    c.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
+    if (f) {
+      c.closePath();
+      c.fillStyle = f;
+      c.fill();
+    }
+    if (l) {
+      c.strokeStyle = l;
+      c.lineWidth = w;
+      c.stroke();
+    }
+  }
+  function ring(x, y, r, f, l, w = 1, from = 0, to = TAU) {
+    c.beginPath();
+    c.arc(x, y, r, from, to);
+    if (f) {
+      c.fillStyle = f;
+      c.fill();
+    }
+    if (l) {
+      c.strokeStyle = l;
+      c.lineWidth = w;
+      c.stroke();
+    }
+  }
+  function plate(x, y, w, h, r, f, l, sw = 1) {
+    const a = x - w / 2, b = y - h / 2, d = x + w / 2, e = y + h / 2;
+    path([a + r, b, d - r, b, d, b + r, d, e - r, d - r, e, a + r, e, a, e - r, a, b + r], f, l, sw);
+  }
+  function text(str, x, y, col = "#fff", size = 12, align = "center") {
+    c.font = "bold " + size + "px monospace";
+    c.textAlign = align;
+    c.textBaseline = "middle";
+    c.fillStyle = col;
+    c.fillText(str, x, y);
+  }
+  function surface(w, h = w) {
+    const a = document.createElement("canvas");
+    a.width = w;
+    a.height = h;
+    return a;
+  }
+  var lights = /* @__PURE__ */ new Map();
+  function glow(x, y, r, color, brightness = 0.6) {
+    if (quality === 0 && r < 80) return;
+    let light = lights.get(color);
+    if (!light) {
+      light = surface(128);
+      const q = light.getContext("2d"), g = q.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, color);
+      g.addColorStop(0.35, color + "66");
+      g.addColorStop(1, color + "00");
+      q.fillStyle = g;
+      q.fillRect(0, 0, 128, 128);
+      lights.set(color, light);
+    }
+    const a = c.globalAlpha, op = c.globalCompositeOperation;
+    c.globalAlpha = a * brightness;
+    c.globalCompositeOperation = "lighter";
+    c.drawImage(light, x - r, y - r, r * 2, r * 2);
+    c.globalCompositeOperation = op;
+    c.globalAlpha = a;
+  }
+  function local(x, y, a = 0) {
+    c.save();
+    c.translate(x, y);
+    if (a) c.rotate(a);
+  }
+  function floor(chunk) {
+    const old = c, canvas = surface(512), rand = random(chunk.seed);
+    c = canvas.getContext("2d");
+    const X = chunk.cx * 512, Y = chunk.cy * 512;
+    rect(0, 0, 512, 512, "#091421");
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
+      const x = i * 64, y = j * 64, r = region(X + x, Y + y), [, base, col2] = regions[r];
+      const street = i === 0 || j === 0 || i === 7 || j === 7;
+      rect(x, y, 64, 64, base);
+      if (r === 4 || r === 2) {
+        for (let n = 0; n < 9; n++) ring(x + rand() * 64, y + rand() * 64, rand() * 16, n % 2 ? "#00000019" : col2 + "09");
+      }
+      if (!street) {
+        plate(x + 32, y + 32, 62, 62, 5, rand() < 0.5 ? "#10203040" : "#61749814", "#000a1760");
+        path([x + 5, y + 12, x + 5, y + 5, x + 12, y + 5], null, col2 + "37");
+        rect(x + 43, y + 57, 12, 2, "#03071c6a");
+        if (rand() < 0.16) for (let k = 0; k < 7; k++) rect(x + 16 + k * 5, y + 24, 3, 14, "#0409206b");
+      } else {
+        rect(x, y, 64, 64, "#02091455");
+        if (i && i < 7) {
+          rect(x + 9, j ? y + 62 : y, 34, 2, "#94b8c257");
+          rect(x, j ? y + 4 : y + 58, 64, 2, col2 + "42");
+          if (i === 1 || i === 6) for (let k = 0; k < 4; k++) rect(x + (i === 1 ? 3 : 32), y + 6 + k * 15, 26, 7, "#a7bdd237");
+        }
+        if (j && j < 7) {
+          rect(i ? x + 62 : x, y + 9, 2, 34, "#94b8c257");
+          rect(i ? x + 5 : x + 57, y, 2, 64, col2 + "44");
+          if (j === 1 || j === 6) for (let k = 0; k < 4; k++) rect(x + 6 + k * 15, y + (j === 1 ? 3 : 32), 7, 26, "#a7bdd237");
+        }
+      }
+      if (rand() < 0.22) {
+        const ox = x + rand() * 32, oy = y + rand() * 25;
+        path([ox, oy, ox + 11, oy + 14, ox + 24, oy + 16, ox + 17, oy + 23, ox + 27, oy + 38], null, "#030819a0", 1.5);
+      }
+      if (r === 3) {
+        rect(x + 4, y + 58, 54, 1, col2 + "55");
+        rect(x + 5, y + 53, 10, 2, col2 + "55");
+      }
+    }
+    for (let i = 0; i < 680; i++) {
+      const x = rand() * 512, y = rand() * 512;
+      rect(x, y, rand() * 5, rand() * 3, i % 3 ? "#00071046" : "#b9fbff1a");
+    }
+    const district = region(X, Y), col = regions[district][2];
+    if (district === 3) {
+      for (let i = 0; i < 512; i += 64) {
+        rect(i, 54, 6, 406, "#14142b80");
+        for (const j of [53, 455]) {
+          rect(i + 9, j, 44, 3, "#bc90ff");
+          glow(i + 30, j, 49, "#996bff", 0.37);
+        }
+      }
+      if (X === 1536) {
+        rect(0, 0, 120, 512, "#06061889");
+        for (let i = 0; i < 12; i++) rect(i * 10, 0, 4, 512, "#35324499");
+        text("LAB  \u2193  06", 65, 138, "#dac8ff", 17);
+      }
+    }
+    if (district !== 2 && district !== 4) {
+      for (const a of [0, 1, 2, 3]) {
+        local(256, 256, a * Math.PI / 2);
+        const tint = district === 0 && a % 2 ? "#ff267f" : col;
+        for (let j = 0; j < 5; j++) path([-189 + j * 9, -190, -183 + j * 9, -180], null, "#ffcc724f", 4);
+        for (let j = 0; j < 55; j++) {
+          const h = rand() * 85;
+          rect(-118 + rand() * 16 - h * 0.14, -184 + h, rand() * 24, rand() * 2, tint + "26");
+        }
+        rect(-128, -193, 64, 3, "#060912");
+        rect(-126, -193, 59, 2, tint);
+        glow(-98, -193, 124, tint, 0.39);
+        glow(-98, -192, 55, tint, 0.35);
+        for (let j = 0; j < 3; j++) rect(-45 + 8 * j, -195, 4, 4, "#e0ecff88");
+        plate(53, -190, 58, 10, 2, "#040c19", "#556575");
+        for (let j = 0; j < 11; j++) rect(27 + j * 5, -193, 2, 6, "#365066");
+        ring(130, -223, 14, "#0b1827", "#40556b");
+        ring(130, -223, 10, null, "#263a49", 2);
+        for (let j = 0; j < 4; j++) rect(124 + j * 3, -230, 1, 15, "#314657");
+        c.restore();
+      }
+    }
+    for (let j = 0; j < 14; j++) {
+      const px = rand() * 352 + 80, py = rand() * 352 + 80;
+      for (let k = 0; k < 12; k++) {
+        const x = px + rand() * 42, y = py + rand() * 30;
+        path([x - 2, y, x + rand() * 8, y - 3, x + rand() * 5, y + rand() * 7], k % 3 ? "#00091a66" : "#75849a3b");
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      const x = rand() * 512, y = rand() * 512;
+      for (let j = 0; j < 32; j++) rect(x + rand() * 26, y + rand() * 122, rand() * 24, rand() * 3, col + "14");
+    }
+    text("0" + (Math.abs(chunk.cy + chunk.cx) % 9 + 1) + "  //", 146, 251, "#9dd5e537", 23);
+    c = old;
+    return canvas;
+  }
+  function tower(o) {
+    const v = o.variant, r = o.r, col = r === 0 && v % 2 ? "#ff389d" : regions[r][2];
+    if (o.kind === "tree") {
+      ring(0, 5, 21, "#092026");
+      for (let j = 0; j < 10; j++) {
+        const a = j * 2.4 + v, d = j * 2.6;
+        local(Math.cos(a) * d, Math.sin(a) * d, a);
+        path([-5, -9, 9, -12, 17, -3, 11, 8, -5, 10, -12, 2], ["#126052", "#238060", "#164b51"][j % 3], "#073438");
+        path([-8, -2, 6, -6, 12, -3, 2, -1], j % 2 ? "#57ae74" : "#279275");
+        c.restore();
+      }
+      return;
+    }
+    if (o.kind === "wreck") {
+      local(0, 0, v % 3 * 0.15 - 0.15);
+      plate(0, 0, 47, 38, 6, "#121522", "#8a624b", 2);
+      plate(-6, 0, 28, 34, 4, "#603844", "#b26f52");
+      for (let y = -11; y <= 11; y += 11) rect(-15, y, 20, 3, "#2a2034");
+      rect(13, -12, 5, 22, "#ff7445");
+      glow(16, 0, 22, "#ff8245", 0.45);
+      c.restore();
+      return;
+    }
+    plate(0, 1, 65, 66, 8, "#040b19", "#0a121d", 3);
+    plate(0, -4, 61, 63, 7, "#223246", "#3b526a");
+    for (let k = -21; k <= 21; k += 7) rect(k, 21, 4, 6, k % 2 ? col : "#0c1b32");
+    const floors = r === 0 ? 1 + v % 4 : r === 5 ? 3 : 1;
+    for (let j = 1; j <= floors; j++) {
+      local(0, 5 - j * 9);
+      plate(0, 0, 59, 37, 4, "#111e34", "#35405f");
+      for (let k = -24; k < 26; k += 6) rect(k, 12, 4, 4, (k + v + j) % 3 === 0 ? col : "#263959");
+      rect(-27, 15, 2, 3, col);
+      c.restore();
+    }
+    c.translate(0, 8 - floors * 9);
+    plate(0, -11, 59, 58, 7, r === 5 ? "#42243e" : "#21364e", "#54788e", 1.5);
+    plate(0, -12, 51, 48, 5, "#101d2f", "#080e1f");
+    if (v % 3 === 0 || r === 1) {
+      for (let j = -1; j <= 1; j += 2) {
+        ring(j * 12, -10, 11, "#16283a", "#48647b", 2);
+        ring(j * 12, -10, 7, ink);
+        for (let k = 0; k < 6; k++) {
+          local(j * 12, -10, k * TAU / 6 + time);
+          path([0, 0, 2, -7, 5, -4], "#344a5d");
+          c.restore();
+        }
+      }
+      for (let k = 0; k < 5; k++) rect(-19 + k * 8, -32, 6, 5, "#416079");
+    } else {
+      plate(-7, -13, 30, 35, 4, "#263d54", "#476783");
+      for (let k = 0; k < 6; k++) rect(-17, -26 + k * 5, 20, 3, "#122436");
+      rect(13, -29, 7, 33, "#2d4861");
+      if (v % 2 === 0) {
+        path([16, -14, 16, -58], null, "#5f7a99", 2);
+        ring(16, -58, 2, P);
+        glow(16, -58, 12, P);
+      }
+    }
+    rect(-16, 8, 34, 3, col);
+    rect(-27, -29, 2, 27, col);
+    glow(0, 22, 90, col, 0.32);
+    if (v % 4 === 2 || v % 9 === 1) {
+      plate(0, 10, 52, 22, 3, "#0b172c", col, 1.5);
+      text(["NOVA", "AX-9", "KAI", "H\u039EX", "ION", "0X"][v % 5 || r], 0, 10, col, 13);
+      glow(0, 11, 38, col, 0.24);
+    }
+  }
+  function building(o) {
+    const k = o.type, col = !o.powered ? "#ff7458" : k === 7 ? "#66ff9d" : C;
+    plate(0, 1, 62, 61, 10, "#050e1b", "#426386", 2);
+    plate(0, -5, 57, 54, 8, "#29415b", "#88b6c4", 2);
+    for (let i of [-1, 1]) for (let j of [-1, 1]) plate(i * 23, -6 + j * 19, 9, 13, 2, "#142737", col);
+    plate(0, -8, 42, 44, 7, "#112338", "#071226", 2);
+    if (k === 0) {
+      plate(0, -11, 45, 40, 7, "#264158", col);
+      path([-14, 0, -3, -22, 3, -22, -8, 0, 0, 0, 9, -18, 15, -9, 10, 0], col);
+      path([-17, -22, -17, -52], null, "#7493a8", 2);
+      ring(-17, -52, 2, col);
+      rect(-12, 22, 24, 3, col);
+    } else if (k === 5) {
+      ring(0, -6, 21, "#16344b", col, 2);
+      local(0, -6, o.angle || 0);
+      plate(12, 0, 46, 11, 2, "#577190", ink, 2);
+      rect(16, -2, 18, 4, col);
+      plate(-4, 0, 28, 28, 6, "#182b3f", "#4e8aab", 2);
+      rect(-7, -8, 4, 16, col);
+      c.restore();
+    } else if (k === 4 || k === 3) {
+      for (let i = -1; i <= 1; i++) plate(0, -9 + i * 11, 44, 10, 3, k === 4 ? "#577089" : "#406673", "#081224");
+      rect(-13, -24, 4, 32, "#afc0d0");
+      rect(9, -24, 4, 32, "#afc0d0");
+    } else if (k === 7) {
+      rect(-6, -24, 12, 32, col);
+      rect(-16, -14, 32, 12, col);
+    } else {
+      const n = [0, 6, 4, 0, 0, 0, 3, 0, 5, 8][k];
+      ring(0, -9, 20, "#041429", "#678297", 2);
+      for (let j = 0; j < n; j++) {
+        local(0, -9, j * TAU / n + (o.powered ? time : 0));
+        path([0, -17, 6, -12, 5, -7, -3, -9], col);
+        c.restore();
+      }
+      ring(0, -9, 6, col);
+      text(["", "PWR", "ORE", "", "", "", "LAB", "", "AI", "DEF"][k], 0, 18, col, 10);
+    }
+    glow(0, -8, 45, col, 0.23);
+    if (o.level > 1) text("\u2605".repeat(o.level), 0, -42, G);
+    if (!o.powered) text("OFFLINE", 0, -47, "#ff875e");
+  }
+  function node(o) {
+    const col = colors[o.type];
+    glow(0, 3, 49, col, 0.28);
+    ring(0, 3, 18, "#061526", col + "99");
+    ring(0, 3, 22, null, col, 1.4, time, time + 3);
+    if (o.type === 2 || o.type === 5) {
+      for (let i = -1; i <= 1; i++) {
+        local(i * 8, 1, i * 0.4);
+        path([-6, -6, 0, i === 0 ? -27 : -17, 6, -9, 4, 8, -4, 9], col, "#fff4ff", 1);
+        path([0, -15, 4, -8, 1, 6], "#813c99");
+        c.restore();
+      }
+    } else {
+      plate(0, -4, 29, 26, 4, "#132135", col, 1.7);
+      rect(-10, -12, 20, 4, col);
+      rect(-10, 2, 20, 3, col);
+      if (!o.type) {
+        rect(-8, -6, 5, 6, col);
+        rect(3, -6, 5, 6, col);
+      } else text(["", "\u03DF", "", "+", "F"][o.type], 0, -2, col, 12);
+    }
+    const y = -32 + Math.sin(time * 3 + o.x) * 3;
+    path([-5, y - 4, 0, y, 5, y - 4], null, col, 2);
+  }
+  function character(p) {
+    local(p.x, p.y, p.angle);
+    const stride = Math.sin(p.walk) * 7;
+    for (const j of [-1, 1]) plate(stride * j, 7 * j, 19, 10, 3, "#14233a", "#050a15", 2);
+    path([-5, -11, -18, -8, -32 + stride, 1, -25, 3, -34, 9, -8, 10], "#c62254", "#fc466b");
+    plate(0, 0, 25, 31, 6, "#324461", ink, 3);
+    for (const j of [-1, 1]) {
+      plate(4, 14 * j, 18, 10, 3, "#42617b", ink, 2);
+      rect(0, j * 14 - 1, 8, 2, C);
+    }
+    plate(20, 7, 33, 9, 2, "#476179", ink, 2);
+    rect(22, 6, 13, 2, C);
+    if (p.weapon === 1) {
+      path([12, 13, 28, -26, 32, -34, 31, -22, 18, 13], C);
+      glow(25, -14, 22, C);
+    }
+    ring(0, 0, 12, "#091625", "#07101c", 2);
+    plate(-1, 0, 19, 21, 6, "#3d5772", "#7993a5");
+    path([3, -9, 10, -6, 11, 6, 3, 9], ink);
+    rect(6, -7, 3, 14, C);
+    rect(-9, -5, 2, 10, "#89aec1");
+    glow(9, 0, 20, C, 0.54);
+    c.restore();
+    if (p.immune > 0) ring(p.x, p.y, 27, null, C, 2);
+  }
+  function enemy(e) {
+    const t = e.type, col = e.hacked > 0 ? "#67ff8d" : houses[e.faction]?.[2] || enemies[t][8], r = e.r, a = e.angle || 0;
+    if (e.warn) {
+      const { x, y } = e.warn, r2 = t === 7 ? 110 : t === 8 ? 98 : 88;
+      path([e.x, e.y, x, y], null, col + "bb", 2);
+      ring(x, y, r2, col + "33", col, 2);
+      ring(x, y, r2 * clamp(e.special / 1.15, 0, 1), null, "#ffeded", 3);
+    }
+    local(e.x, e.y, a);
+    if (e.veiled) c.globalAlpha = 0.2;
+    if (t === 4 && e.state === "patrol") c.globalAlpha = 0.37;
+    if (t === 2 && e.state !== "patrol" && e.cd < 0.8) path([0, 0, 475, 0], null, "#fa59ff99", 1.6);
+    c.scale(r / 18, r / 18);
+    const metal = e.hit > 0 ? "#fff" : "#4d4058";
+    if (t === 3 || t === 4) {
+      path([-19, -14, 4, -10, 22, 0, 4, 10, -19, 14, -11, 0], metal, ink, 2);
+      for (let j of [-1, 1]) path([3, 6 * j, -7, 18 * j, 18, j * 12], null, col, 2);
+    } else if (t === 0 || t === 2) {
+      for (let j of [-1, 1]) {
+        ring(0, 14 * j, 8, ink, col, 1.4);
+        ring(0, 14 * j, 5, "#572d4e");
+        rect(-8, j * 14 - 1, 16, 2, "#ba849d");
+      }
+      if (t === 2) plate(16, 0, 32, 6, 2, col, ink);
+      plate(0, 0, 27, 22, 7, metal, ink, 2);
+    } else {
+      for (let j of [-1, 1]) {
+        plate(Math.sin(time * 9) * j * 4, 14 * j, 32, 13, 3, metal, ink, 2);
+        rect(-10, j * 14 - 2, 18, 4, col);
+        plate(14, j * 10, 20, 6, 1, "#8b6771", ink);
+      }
+      if (t === 7) for (let d of [-1, 1]) {
+        plate(0, d * 21, 42, 10, 2, ink, col);
+        for (let j = -18; j <= 18; j += 6) rect(j, d * 21 - 4, 3, 8, "#718394");
+      }
+      if (t === 8) for (let j = 0; j < 4; j++) {
+        local(0, 0, time + j * Math.PI / 2);
+        path([18, 0, 29, -7, 36, 0, 29, 7], ink, col, 1.5);
+        c.restore();
+      }
+      if (t === 9) for (const d of [-1, 1]) path([-12, 10 * d, -32, 26 * d, 18, 21 * d, 35, 11 * d, -9, 14 * d], ink, col);
+      if (t >= 5 && t < 7) {
+        for (let j = 0; j < 6; j++) {
+          local(0, 0, j * TAU / 6 - time * 0.5);
+          path([-5, -21, 2, -28, 6, -20], col, ink);
+          c.restore();
+        }
+      }
+      plate(0, 0, 30, 27, 6, metal, ink, 2);
+    }
+    ring(1, 0, 9, ink);
+    rect(2, -6, 5, 12, col);
+    glow(4, 0, 24, col);
+    c.restore();
+    if (e.stun > 0) ring(e.x, e.y, r + 4, null, C, 2);
+    if (e.hp < e.max || e.state !== "patrol") {
+      rect(e.x - r - 1, e.y - r - 13, r * 2 + 2, 6, ink);
+      rect(e.x - r, e.y - r - 12, r * 2 * Math.max(0, e.hp / e.max), 3, col);
+    }
+  }
+  function beacon(o) {
+    const col = o.type === "boss" || o.kind === "relay" ? P : o.type === "trade" ? C : G;
+    ring(0, 0, 38, "#071124ba", col, 2);
+    ring(0, 0, 32, null, col, 2, time, time + 3.6);
+    glow(0, 0, 65, col, 0.34);
+    const dy = Math.sin(time * 3) * 4;
+    path([-15, dy, 0, dy - 21, 15, dy, 0, dy + 21], ink, col, 2);
+    text(o.type === "trade" ? "$" : "!", 0, dy, col, 20);
+    text(o.name.toUpperCase(), 0, -55, col, 14);
+  }
+  function drawMap(canvas, g, full = false) {
+    const prev2 = c, {
+      s
+    } = g, p = s.p, size = canvas.width, h = canvas.height;
+    c = canvas.getContext("2d");
+    rect(0, 0, size, h, "#060d19");
+    const scale = full ? size / (EDGE * 2) : size / 1500;
+    local(size / 2, h / 2);
+    c.scale(scale, scale);
+    if (!full) c.translate(-p.x, -p.y);
+    for (const k in s.seen) {
+      const [i, j] = k.split(",").map(Number), x = i * 192, y = j * 192;
+      if (!full && Math.hypot(x - p.x, y - p.y) > 1220) continue;
+      rect(x - 96, y - 96, 193, 193, regions[region(x, y)][2] + "40");
+    }
+    if (full) {
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const x = i * 3250, y = j * 3250, r = region(x, y);
+        text(s.found["r" + r] ? regions[r][0].toUpperCase() : "? ? ?", x, y - 1030, regions[r][2], 212);
+      }
+      for (const n of [-1568, 1504]) {
+        rect(n, -EDGE, 15, EDGE * 2, "#27344a");
+        rect(-EDGE, n, EDGE * 2, 15, "#27344a");
+      }
+    } else for (const o of g.world.near) {
+      if (Math.abs(o.x - p.x) > 800 || Math.abs(o.y - p.y) > 800 || !s.seen[key(Math.round(o.x / 192), Math.round(o.y / 192))] || !g.visible(o)) continue;
+      if (o.solid) rect(o.x - 30, o.y - 30, 60, 60, "#050b16");
+      if (o.kind === "node") ring(o.x, o.y, 13, colors[o.type]);
+    }
+    const m = full ? 85 : 22;
+    if (s.v2) {
+      for (const t of markers(s.v2)) {
+        if (!full && dist(t, p) > 1150) continue;
+        const hue = t.kind === "station" ? "#7bffba" : t.kind === "gate" ? "#ff924b" : houses[t.owner]?.[2] || "#fff6a2";
+        if (t.kind === "town") {
+          ring(t.x, t.y, 435 + t.buildings * 75, hue + "24", hue + "88", 7);
+          if (full) text(t.name, t.x, t.y - 214, hue, 124);
+        }
+        if (full && t.kind === "gate") text(t.name, t.x, t.y + 230, hue, 173);
+        const r = t.kind === "echo" || t.kind === "station" ? m * 0.55 : m;
+        rect(t.x - r, t.y - r, 2 * r, 2 * r, hue);
+      }
+      for (const f of s.v2.fleet) ring(f.x, f.y, m, null, paints[f.paint], m * 0.5);
+    }
+    for (const b of s.base) {
+      rect(b.x - m, b.y - m, m * 2, m * 2, C);
+      if (full && !b.type) text("Haven", b.x, b.y - 265, C, 172);
+    }
+    for (const e of s.bots) if (dist(e, p) < (g.has(20) ? 820 : 520) || e.raid || e.type >= 5) ring(e.x, e.y, m, P);
+    for (const o of sites.concat(s.event || [], s.relays)) {
+      if (o.type === "secret" && !s.found[o.name] || !g.activeSite(o)) continue;
+      const col = o.type === "boss" || o.kind === "relay" ? P : o.type === "trade" ? C : G;
+      const r = m * 1.6;
+      path([o.x - r, o.y, o.x, o.y - r, o.x + r, o.y, o.x, o.y + r], col);
+      if (full) text(o.name, o.x, o.y + 260, col, 180);
+    }
+    if (s.mark) ring(s.mark.x, s.mark.y, m * 2, null, G, m * 0.55);
+    local(p.x, p.y, p.angle);
+    path([m * 2.5, 0, -m * 1.6, -m * 1.4, -m, 0, -m * 1.6, m * 1.4], "white", ink, m * 0.32);
+    c.restore();
+    c.restore();
+    c = prev2;
+  }
+  var Renderer = class {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.x = 0;
+      this.y = 0;
+      this.zoom = 1.12;
+      this.weather = 0;
+      this.resize();
+    }
+    resize() {
+      this.w = window.innerWidth;
+      this.h = window.innerHeight;
+      this.dpr = Math.min([1, 1.6, 2][this.quality ?? 1], window.devicePixelRatio || 1) * (this.scale || 100) / 100;
+      this.canvas.width = this.w * this.dpr;
+      this.canvas.height = this.h * this.dpr;
+    }
+    get z() {
+      return Math.max(this.w / 2750, this.h / 2250, (this.currentZoom || this.zoom) * clamp(Math.min(this.w / 1250, this.h / 760), 0.64, 1.35));
+    }
+    point(mouse2) {
+      return {
+        x: this.x + (mouse2.x - this.w / 2) / this.z,
+        y: this.y + (mouse2.y - this.h / 2) / this.z
+      };
+    }
+    draw(g, mouse2, build, settings2, dt) {
+      quality = settings2.quality ?? 1;
+      const intro = g.intro?.until - g.s.time;
+      const zoom = this.zoom * (intro > 0 && settings2.motion ? 1 + 0.19 * Math.sin(intro / 2.6 * Math.PI) : 1);
+      this.currentZoom = (this.currentZoom || this.zoom) + (zoom - (this.currentZoom || this.zoom)) * (settings2.motion ? Math.min(1, dt * 10) : 1);
+      const {
+        s,
+        world
+      } = g, {
+        p
+      } = s, {
+        w,
+        h,
+        z,
+        dpr
+      } = this;
+      c = this.canvas.getContext("2d");
+      time = s.time;
+      const shake = settings2.motion ? g.shake : 0, smooth = settings2.motion ? 1 - Math.exp(-dt * 12) : 1;
+      this.x += (p.x - this.x) * smooth;
+      this.y += (p.y - this.y) * smooth;
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      rect(0, 0, w, h, "#030814");
+      local(w / 2 + (Math.random() - 0.5) * shake, h / 2 + (Math.random() - 0.5) * shake);
+      c.scale(z, z);
+      c.translate(-this.x, -this.y);
+      const visible = (o, r = 80) => Math.abs(o.x - this.x) < w / z / 2 + r && Math.abs(o.y - this.y) < h / z / 2 + r;
+      for (const chunk of world.chunks.values()) {
+        const x = chunk.cx * 512 - 32, y = chunk.cy * 512 - 32;
+        if (Math.abs(x + 256 - this.x) > w / z / 2 + 257 || Math.abs(y + 256 - this.y) > h / z / 2 + 257) continue;
+        chunk.canvas ??= floor(chunk);
+        c.drawImage(chunk.canvas, x, y, 512.5, 512.5);
+      }
+      if (s.v2?.route) {
+        const o = s.v2.gates[s.v2.route.id], hue = ["#ff873d", "#ab75ff", "#ff255d"][o.id];
+        rect(o.x - 412, o.y - 412, 824, 824, "#010921b8");
+        for (let k = -4; k <= 4; k++) {
+          rect(o.x - 340, o.y + k * 69, 680, 2, hue + "28");
+          rect(o.x + k * 69, o.y - 340, 2, 680, hue + "28");
+        }
+        text(zones[o.id][1].toUpperCase(), o.x, o.y - 306, hue + "ab", 24);
+        ring(o.x, o.y, 310, null, hue + "44", 4);
+      }
+      const shadow = Math.cos(g.hour / 24 * TAU) * 18;
+      for (const o of world.near) if (o.solid && visible(o) && g.visible(o)) plate(o.x + shadow, o.y + 16, 66, 68, 9, "#01051984");
+      for (const o of world.near) if (visible(o) && g.visible(o)) {
+        local(o.x, o.y);
+        if (o.solid) {
+          if (p.y < o.y - 28 && o.y - p.y < 96 && Math.abs(o.x - p.x) < 44) c.globalAlpha = 0.4;
+          tower(o);
+        } else if (o.kind === "node") node(o);
+        else {
+          ring(0, 0, 53, "#bafa492c", "#cafa4977");
+          glow(0, 0, 60, "#9efa49");
+          text("\u2622", 0, 0, G, 22);
+        }
+        c.restore();
+      }
+      art.scene(c, s, visible);
+      if (quality && (s.weather === 1 || s.weather === 3)) for (const o of [...s.base, ...world.near]) {
+        if (!visible(o, 160) || o.solid || !g.visible(o)) continue;
+        const col = o.kind === "node" ? colors[o.type] : C;
+        for (let i = 0; i < (quality === 2 ? 18 : 9); i++) {
+          const dx = Math.sin(time + i * 12.54 + o.x) * 7;
+          rect(o.x - 14 + dx, o.y + 29 + i * 4, 30 + dx, 2, col + "42");
+        }
+      }
+      for (const o of sites.concat(s.event || [], s.relays)) if (visible(o) && g.activeSite(o)) {
+        local(o.x, o.y);
+        beacon(o);
+        c.restore();
+      }
+      for (const b of s.base) if (visible(b)) {
+        local(b.x, b.y);
+        building(b);
+        if (b.hp < b.max) {
+          rect(-26, -44, 52, 5, ink);
+          rect(-25, -43, 50 * b.hp / b.max, 3, C);
+        }
+        if (b.type === 9 && b.powered) ring(0, 0, 300, "#28d2fc09", "#28d2fc63");
+        c.restore();
+      }
+      for (const o of s.loot) if (visible(o)) {
+        glow(o.x, o.y, 25, G);
+        local(o.x, o.y, time);
+        rect(-5, -5, 10, 10, G);
+        c.restore();
+      }
+      for (const e of s.bots) if (visible(e)) enemy(e);
+      for (let j = 0; j < g.drones; j++) {
+        const o = g.drone(j);
+        local(o.x, o.y, time);
+        plate(0, 0, 29, 14, 6, ink, C);
+        ring(0, 0, 5, C);
+        c.restore();
+      }
+      ring(p.x, p.y + 7, 21, "#0009219b");
+      if (mount(s)) art.vehicle(c, mount(s), s, true);
+      else if (g.fade) {
+        const t = g.fade;
+        local(p.x, p.y + 12 * t, 1.4 * t);
+        c.scale(1 + t * 0.24, 1 - t * 0.45);
+        c.globalAlpha = 1 - t;
+        art.pilot(c, { ...s, p: { ...p, x: 0, y: 0 } });
+        c.restore();
+        for (let i = 0; i < 34; i++) {
+          const x = p.x + Math.cos(i * 2.5) * (13 + i * t), y = p.y + Math.sin(i * 2.5) * 18 - t * t * (13 + i * 2);
+          rect(x, y, 3, 6 * (1 - t), i % 2 ? P : C);
+        }
+        ring(p.x, p.y, 26 + t * 39, null, P, 2 * (1 - t) + 0.1);
+      } else if (s.v2) art.pilot(c, s);
+      else character(p);
+      const dark = s.v2?.route?.id === 1 || region(p.x, p.y) === 3 ? 0.86 : clamp((Math.cos(g.hour / 24 * TAU) + 0.44) * 1.05, 0, 1);
+      if (dark > 0) {
+        c.globalAlpha = dark;
+        rect(this.x - w / z, this.y - h / z, w * 2 / z, h * 2 / z, "#03032370");
+        glow(p.x, p.y, 342, "#88ceff", 0.24);
+        c.globalAlpha = 1;
+      }
+      glow(p.x, p.y, 98, "#38afff", 0.12);
+      for (const b of g.shots) if (visible(b)) {
+        local(b.x, b.y, b.angle);
+        rect(-21, -2, 24, 4, b.color);
+        rect(-8, -1, 10, 2, "white");
+        glow(0, 0, 15, b.color, 0.7);
+        c.restore();
+      }
+      for (const f of g.fx) if (visible(f, 220)) {
+        const a = clamp(f.life / f.max, 0, 1);
+        c.globalAlpha = a;
+        if (f.kind === "text") text(f.text, f.x, f.y, f.color, f.size);
+        if (f.kind === "ring") {
+          ring(f.x, f.y, f.size * (1 - a), null, f.color, 4);
+          glow(f.x, f.y, f.size, f.color);
+        }
+        if (f.kind === "spark") {
+          if (quality) path([f.x, f.y, f.x - f.vx * 0.05, f.y - f.vy * 0.05], null, f.color, f.size * 0.61);
+          rect(f.x, f.y, f.size, f.size, f.color);
+        }
+        if (f.kind === "beam") rect(f.x - f.size / 2, f.y - 1600, f.size, 1600, f.color);
+        if (f.kind === "slash") ring(f.x, f.y, f.size * 0.85, null, C, 6, f.text - 1.42, f.text + 1.42);
+        c.globalAlpha = 1;
+      }
+      if (build != null) {
+        const a = this.point(mouse2), x = snap(a.x), y = snap(a.y);
+        for (let i = snap(p.x) - 384; i <= p.x + 410; i += 64) for (let j = snap(p.y) - 384; j <= p.y + 410; j += 64) if (Math.hypot(i - p.x, j - p.y) < 410) plate(i, j, 62, 62, 2, "#00e6ff05", "#00e6ff45");
+        const col = g.valid(build, x, y) ? P : C;
+        local(x, y);
+        c.globalAlpha = 0.65;
+        building({
+          type: build,
+          powered: true
+        });
+        c.globalAlpha = 1;
+        plate(0, 0, 64, 64, 5, col + "39", col, 3);
+        c.restore();
+      }
+      c.restore();
+      const target = g.target;
+      if (target) {
+        let x = (target.x - this.x) * z, y = (target.y - this.y) * z;
+        if (Math.hypot(x, y) > 70) {
+          const scale = Math.min(1, w * 0.43 / Math.abs(x), h * 0.35 / Math.abs(y)), a = Math.atan2(y, x);
+          local(w / 2 + x * scale, h / 2 + y * scale);
+          if (scale < 1) {
+            c.rotate(a);
+            path([-8, -9, 9, 0, -8, 9, -4, 0], G, ink, 2);
+            c.rotate(-a);
+            text(Math.round(dist(p, target) / 10) + " m", 0, 21, G);
+          } else ring(0, 0, 30 + Math.sin(time * 4) * 4, null, G, 1.5);
+          c.restore();
+        }
+      }
+      const vignette = c.createRadialGradient(w / 2, h / 2, h * 0.21, w / 2, h / 2, Math.hypot(w, h) * 0.51);
+      vignette.addColorStop(0, "#00000000");
+      vignette.addColorStop(1, g.flash > 0 ? "#ff174579" : "#010515a8");
+      rect(0, 0, w, h, vignette);
+      if (s.weather !== this.sky) {
+        this.sky = s.weather;
+        this.weather = 0;
+      }
+      this.weather += (1 - this.weather) * Math.min(1, dt);
+      if (s.weather === 2) {
+        c.globalAlpha = this.weather;
+        rect(0, 0, w, h, "#92b6d227");
+        for (let i = 0; i < 6; i++) glow((i * 346 + time * 36) % (w + 700) - 350, h * (0.5 + 0.4 * Math.cos(i * 4)), 440, "#b4caff", 0.16);
+        c.globalAlpha = 1;
+      }
+      if (s.weather === 3) rect(0, 0, w, h, "#9900ff20");
+      if (settings2.motion && s.weather && s.weather !== 2 && region(p.x, p.y) !== 3) {
+        c.globalAlpha = this.weather;
+        c.beginPath();
+        for (let i = 0; i < [60, 165, 280][quality]; i++) {
+          const y = (i * 103 + time * 710) % (h + 35) - 20, x = (i * 457 - y * 0.25 + w) % w;
+          c.moveTo(x, y);
+          c.lineTo(x - 4, y + 17);
+        }
+        c.strokeStyle = "#a6dfff45";
+        c.lineWidth = 1;
+        c.stroke();
+        c.globalAlpha = 1;
+      }
+      if (intro > 0) {
+        const k = clamp(Math.min(2.6 - intro, intro) * 3, 0, 1);
+        c.globalAlpha = k;
+        plate(w * 0.5, h * 0.27, w * 0.34, 57, 12, "#031025ef", g.intro.color);
+        text("H O S T I L E   S I G N A L", w * 0.5, h * 0.27 - 12, "#ddf5ff", 11);
+        text(g.intro.name, w * 0.5, h * 0.27 + 9, g.intro.color, 23);
+        c.globalAlpha = 1;
+      }
+      if (build == null) {
+        local(mouse2.x, mouse2.y);
+        ring(0, 0, 10, null, "#031128", 3);
+        ring(0, 0, 10, null, "#ddffff", 1.3);
+        ring(0, 0, 2, C);
+        for (let i = 0; i < 4; i++) {
+          c.rotate(Math.PI / 2);
+          rect(-1, 7, 2, 9, C);
+        }
+        c.restore();
+      }
+    }
+  };
+  var tiles = /* @__PURE__ */ new Map();
+  function drawArena(view2, s, previous, predicted, focus, walls, mouse2, alpha) {
+    const { w, h, dpr } = view2, scale = Math.max(0.68, Math.min(w / 1370, h / 900));
+    const cx = clamp(focus.x, -Math.max(0, 810 - w / (2 * scale)), Math.max(0, 810 - w / (2 * scale)));
+    const cy = clamp(focus.y, -Math.max(0, 570 - h / (2 * scale)), Math.max(0, 570 - h / (2 * scale)));
+    const aim = Math.atan2(mouse2.y - h / 2 + (cy - predicted.y) * scale, mouse2.x - w / 2 + (cx - predicted.x) * scale);
+    const accent = [C, G, "#b478ff"][s.map];
+    c = view2.canvas.getContext("2d");
+    time = s.tick / 25;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rect(0, 0, w, h, "#030815");
+    local(w / 2, h / 2);
+    c.scale(scale, scale);
+    c.translate(-cx, -cy);
+    for (let j = -2; j <= 1; j++) for (let i = -2; i <= 1; i++) {
+      const k = i * 10 + j;
+      if (!tiles.has(k)) tiles.set(k, floor({ cx: i, cy: j, seed: hashArena(i, j) }));
+      c.drawImage(tiles.get(k), i * 512 - 32, j * 512 - 32, 512.4, 512.4);
+    }
+    plate(0, 0, 1600, 1110, 15, "#05112945", accent, 4);
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      glow(x * 755, y * 490, 228, accent, 0.29);
+      for (let n = 0; n < 5; n++) rect(x * (700 + n * 13), y * 510, 7, 16, accent);
+    }
+    for (const b of walls) {
+      plate(b.x, b.y + 7, b.w + 4, b.h + 8, 9, ink);
+      plate(b.x, b.y, b.w, b.h, 8, "#254057", accent, 2);
+      plate(b.x, b.y, b.w - 13, b.h - 13, 4, "#10182a", "#547285");
+      local(b.x, b.y, b.w > b.h ? 0 : Math.PI / 2);
+      for (let j = -48; j <= 48; j += 12) path([j - 6, 8, j + 4, -8], null, accent + "88", 4);
+      c.restore();
+    }
+    if (s.mode === "royale") {
+      ring(0, 0, s.zone, null, C, 4);
+      if (Math.hypot(focus.x, focus.y) > s.zone) rect(-860, -600, 1720, 1200, "#ff183637");
+      for (const x of [-380, 380]) {
+        ring(x, 0, 70, "#caff4138", "#eaff43");
+        text("\u2622", x, 0, G, 32);
+      }
+      for (const q of s.loot) {
+        local(q.x, q.y);
+        node({ ...q, type: q.boost ? 2 : 4 });
+        c.restore();
+      }
+    }
+    if (s.mode === "coop") {
+      local(0, 0);
+      building({ type: 0, powered: true });
+      c.restore();
+      for (const t of s.towers) {
+        local(t.x, t.y);
+        building({ type: 5, powered: true });
+        c.restore();
+      }
+      for (const f of s.foes) enemy({ ...f, type: f.boss ? 5 : 0, r: f.boss ? 37 : 17, angle: Math.atan2(-f.y, -f.x) });
+    }
+    for (const p of s.players) {
+      let a = { ...p, walk: time * 9, weapon: 0 };
+      const old = previous?.players.find((q) => q.id === p.id);
+      if (p.id === predicted.id) Object.assign(a, { x: predicted.x, y: predicted.y, angle: aim });
+      else if (old && dist(old, p) < 100) {
+        a.x = old.x + (p.x - old.x) * alpha;
+        a.y = old.y + (p.y - old.y) * alpha;
+      }
+      const col = p.team === predicted.team ? C : P;
+      if (p.hp <= 0) {
+        if (s.mode === "coop" && !p.left) text("\u271A " + p.name, p.x, p.y, G, 16);
+        continue;
+      }
+      ring(a.x, a.y, 25, "#0006158a", col, 2);
+      character(a);
+      rect(a.x - 25, a.y - 35, 50, 4, ink);
+      rect(a.x - 25, a.y - 35, 50 * p.hp / 150, 4, col);
+      text((p.id === predicted.id ? "\u25B8 " : "") + p.name, a.x, a.y - 47, col, 15);
+    }
+    for (const b of s.shots) {
+      const col = b.team === predicted.team ? C : P;
+      ring(b.x, b.y, 5, "#fff", col, 2);
+      glow(b.x, b.y, 19, col);
+    }
+    c.restore();
+    ring(mouse2.x, mouse2.y, 10, null, "#fff", 1.5);
+    ring(mouse2.x, mouse2.y, 2, C);
+    return aim;
+  }
+  function hashArena(i, j) {
+    return 8921 + i * 512 + j * 7427;
+  }
+
+  // src/multiplayer.js
+  var $ = (id) => document.getElementById(id);
+  var safe = (str) => String(str).replace(/[<>&"']/g, (s) => "&#" + s.charCodeAt(0) + ";");
+  var button = (id, t, style = "") => `<button class="btn ${style}" data-act="net:${id}">${t}</button>`;
+  var options = () => `<label class="row">Rules<select id="rules">${Object.entries(modes).map(([id, [name]]) => `<option value="${id}">${name}</option>`).join("")}</select></label>
+<label class="row">Arena<select id="arenaMap">${arenas.map((n, k) => `<option value="${k}">${n}</option>`).join("")}</select></label>
+<label class="row">Friendly fire<input id="friendly" type="checkbox"></label>`;
+  var config = () => ({ mode: $("rules").value, map: Number($("arenaMap").value), friendly: $("friendly").checked });
+  var get = (key3, def = "") => {
+    try {
+      return window.localStorage.getItem(key3) || def;
+    } catch {
+      return def;
+    }
+  };
+  var set = (key3, val) => {
+    try {
+      window.localStorage.setItem(key3, val);
+    } catch {
+    }
+  };
+  var nameKey = "ng.guest.name";
+  var recordKey = "ng.practice";
+  function history(list2) {
+    return list2.length ? list2.map((o) => `<div class="row detail"><span>${modes[o.mode]?.[0] || ""}</span><b>${safe(o.result)}</b>${+o.kills} K / ${+o.deaths} D</div>`).join("") : "<p>Finish a match to record your first result.</p>";
+  }
+  var ArenaClient = class {
+    constructor(view2, settings2, audio2, notify2, exit) {
+      Object.assign(this, { view: view2, settings: settings2, audio: audio2, notify: notify2, exit });
+      this.active = false;
+    }
+    show(title, body) {
+      $("hud").hidden = true;
+      $("home").hidden = false;
+      $("home").inert = true;
+      $("overlay").hidden = false;
+      $("overlay").innerHTML = `<div class="panel" role="dialog"><div class="title"><h2>${title}</h2>${button("exit", "Exit")}</div><div class="content">${body}</div></div>`;
+    }
+    open() {
+      this.active = true;
+      this.retry = 0;
+      this.received = 0;
+      this.sent = 0;
+      this.bytes = 0;
+      this.traffic = performance.now();
+      this.ping = 0;
+      this.history = [];
+      try {
+        const saved2 = JSON.parse(get(recordKey, "[]"));
+        if (Array.isArray(saved2)) this.history = saved2.filter((o) => o && Object.hasOwn(modes, o.mode));
+      } catch {
+      }
+      this.show("Arena network", `<div class="arenaGrid"><section><span class="label">01 / Offline practice</span><p>Practice the same rules against labeled AI. Cooperative defense is a solo challenge here.</p>${options()}
+    <div class="actions">${button("practice", "Launch practice", "primary")}</div></section>
+    <section><span class="label">02 / Online</span><p>Launch the multiplayer server and open the game at its address. Use a separate browser profile for each guest.</p>
+    <label class="row">Call sign<input id="call" maxlength="18" value="${safe(get(nameKey, "Pilot"))}"></label>
+    <div class="actions">${button("connect", "Connect to server", "primary")}</div>
+    <p id="connection">${window.location.protocol === "file:" ? "Offline file \xB7 open the server URL to connect." : "Uses this site\u2019s /arena WebSocket endpoint."}</p></section></div>
+    <hr><h3>Practice history</h3>${history(this.history.slice(0, 6))}`);
+    }
+    stop() {
+      this.active = false;
+      clearTimeout(this.retryTimer);
+      clearTimeout(this.openTimer);
+      this.send({ type: "leave" });
+      this.socket?.close();
+      this.socket = null;
+      this.online = false;
+      this.state = this.local = this.room = this.previous = this.predicted = null;
+      this.fire = false;
+      this.keys = null;
+      this.exit();
+    }
+    send(msg) {
+      if (this.socket?.readyState === 1) {
+        const data = JSON.stringify(msg);
+        this.sent += data.length;
+        this.socket.send(data);
+      }
+    }
+    connect() {
+      if (!/^https?:$/.test(window.location.protocol)) {
+        this.notify("Start npm run online and open the server URL");
+        return;
+      }
+      if (this.socket?.readyState < 2) return;
+      if ($("call")) set(nameKey, $("call").value);
+      const status = $("connection");
+      if (status) status.textContent = "Connecting\u2026";
+      const socket = this.socket = new WebSocket((window.location.protocol === "https:" ? "wss://" : "ws://") + window.location.host + "/arena");
+      this.openTimer = setTimeout(() => {
+        if (socket.readyState === 0) socket.close();
+      }, 5e3);
+      socket.onopen = () => this.send({ type: "hello", name: get(nameKey), token: get("ng.guest") });
+      socket.onmessage = (e) => {
+        if (this.socket !== socket) return;
+        this.received += e.data.length;
+        this.receive(JSON.parse(e.data));
+      };
+      socket.onclose = () => {
+        if (!this.active || this.socket !== socket) return;
+        clearTimeout(this.openTimer);
+        if (this.online && this.retry++ < 8) {
+          this.notify("Connection lost \xB7 Reconnecting " + this.retry + "/8");
+          this.retryTimer = setTimeout(() => this.connect(), Math.min(3e3, this.retry * 500));
+        } else {
+          this.online = false;
+          this.state = this.room = null;
+          this.show("Connection unavailable", "<p>Check that you opened the multiplayer server URL. Static hosts and the offline file support practice only.</p>" + button("exit", "Return to title"));
+        }
+      };
+    }
+    receive(m) {
+      if (m.type === "error") {
+        this.notify(m.message);
+        if (!this.online && $("connection")) $("connection").textContent = m.message;
+        return;
+      }
+      if (m.type === "welcome") {
+        this.id = m.id;
+        this.name = m.name;
+        this.stats = m;
+        this.retry = 0;
+        this.online = true;
+        this.seq = 0;
+        this.pending = [];
+        set("ng.guest", m.token);
+        return;
+      }
+      if (m.type === "pong") {
+        this.ping = Math.round(performance.now() - m.stamp);
+        return;
+      }
+      if (m.type === "list") {
+        this.state = this.room = this.previous = null;
+        this.predicted = null;
+        this.syncing = false;
+        this.pending = [];
+        const st = this.stats;
+        this.show("Online / " + safe(this.name), `<div class="arenaGrid"><section><h3>Create room</h3>${options()}
+    <label class="row">Invite only<input type="checkbox" id="private"></label>
+    <label class="row">Fill empty PvP slots with AI<input type="checkbox" id="fill"></label>
+    <div class="actions">${button("create", "Create", "primary")}</div></section><section>
+    <div class="bar"><h3>Public rooms</h3>${button("list", "Refresh")}</div>
+    ${m.rooms.map((r) => `<div class="row"><span>${modes[r.mode][0]} / ${r.members.length} waiting</span>${button("join:" + r.code, "Join " + r.code)}</div>`).join("") || "<p>No open public rooms.</p>"}
+    <label class="row">Invite code<input id="invite" maxlength="8"></label><div class="actions">${button("join", "Join with code")}</div></section></div>
+    <hr><h3>Server leaders \xB7 Your XP ${st.xp}</h3>
+    ${st.leaders.map((p, j) => `<div class="row">${j + 1} \xB7 ${safe(p.name)} #${p.id.slice(0, 4)} <strong>${p.xp} XP</strong></div>`).join("") || "<p>Complete a match to earn server XP.</p>"}
+    <h3>Match history</h3>${history(st.history)}`);
+        return;
+      }
+      if (m.type === "room") {
+        const r = this.room = m.room, me = r.members.find((a) => a.id === this.id);
+        this.state = null;
+        this.show(modes[r.mode][0] + " / " + r.code, `<span class="label">${arenas[r.map]} \xB7 ${r.private ? "Private" : "Public"} \xB7 ${r.fill ? "AI fill enabled" : "Humans only"} \xB7 Friendly fire ${r.friendly ? "on" : "off"}</span>
+    <p>${modes[r.mode][2]}. Share invite code <b class="gold">${r.code}</b> with your squad. ${r.members.length}/${modes[r.mode][1]} slots occupied.</p>
+    ${r.members.map((p) => `<div class="row"><b>${safe(p.name)} ${p.id === r.owner ? "\xB7 HOST" : ""} ${p.id === this.id ? "\xB7 YOU" : ""}</b><span class="label">${p.offline ? "Disconnected" : p.ready ? "Ready" : "Waiting"}</span></div>`).join("")}
+    <div class="actions">${button("leave", "Leave")}${button("ready", me.ready ? "Unready" : "Ready", "primary")}${r.owner === this.id ? button("start", "Launch match") : ""}</div>`);
+        return;
+      }
+      if (m.type === "frame") {
+        if (this.state && m.data.tick < this.state.tick) return;
+        if (!m.full && (!this.state || m.data.tick !== this.state.tick + 1)) {
+          if (!this.syncing) this.send({ type: "sync" });
+          this.syncing = true;
+          return;
+        }
+        this.syncing = false;
+        if (m.stats) this.stats = m.stats;
+        this.frame(m.full ? m.data : { ...this.state, ...m.data });
+      }
+    }
+    action(act) {
+      const [, k, arg] = act.split(":");
+      if (k === "exit") {
+        this.stop();
+        return;
+      }
+      if (k === "connect") {
+        this.connect();
+        return;
+      }
+      if (k === "practice") {
+        if (this.socket?.readyState < 2) {
+          this.socket.close();
+          this.socket = null;
+          clearTimeout(this.openTimer);
+        }
+        this.id = "local";
+        this.local = new Arena({ ...config(), seed: String(Date.now()), fill: true }, [{ name: "You", id: this.id }]);
+        this.local.wait = 50;
+        this.pending = [];
+        this.seq = 0;
+        this.frame(this.local.snapshot());
+        return;
+      }
+      if (k === "create") this.send({ type: k, ...config(), private: $("private").checked, fill: $("fill").checked });
+      else if (k === "join") this.send({ type: k, code: arg || $("invite").value.trim() });
+      else if (k === "ready") this.send({ type: k, ready: !this.room.members.find((p) => p.id === this.id).ready });
+      else if (k === "transfer") {
+        const me = this.me, team = this.state.players.filter((p) => p !== me);
+        const to = arg === "core" ? "core" : team[Number(arg)]?.id;
+        if (this.local) this.local.transfer(this.id, to, 5, me.trade + 1);
+        else this.send({ type: k, amount: 5, to, nonce: me.trade + 1 });
+      } else this.send({ type: k });
+    }
+    frame(state) {
+      const first = !this.state;
+      this.previous = this.state;
+      this.state = state;
+      this.lastFrame = performance.now();
+      const me = this.me = state.players.find((p) => p.id === this.id);
+      if (first) {
+        this.walls = terrain(state.map);
+        this.acc = 0;
+        this.lastPing = 0;
+        this.fire = false;
+        $("home").hidden = $("overlay").hidden = true;
+        $("hud").hidden = false;
+        $("hud").inert = false;
+        $("hud").innerHTML = `<div class="matchTop" id="matchTop"></div><div class="matchInfo" id="matchInfo"></div><div class="matchKeys" id="matchKeys"></div><div class="matchLeave">${button("exit", "Leave")}</div>
+    <div class="matchTrade">${state.mode === "coop" ? button("transfer:core", "Deposit 5 metal") + state.players.filter((p) => p !== me).map((p, j) => button("transfer:" + j, "Give 5 \xB7 " + safe(p.name))).join("") : ""}</div>`;
+      }
+      if (state.result) {
+        if (this.previous?.result) return;
+        if (this.local) {
+          this.history.unshift({ result: state.result, mode: state.mode, kills: me.kills, deaths: me.deaths });
+          set(recordKey, JSON.stringify(this.history.slice(0, 25)));
+        }
+        this.show("Match report", `<h2 class="cyan">${safe(state.result)}</h2><p>${modes[state.mode][0]} \xB7 ${this.local ? "Practice" : "Online"} \xB7 ${state.mode === "coop" ? state.wave + " waves" : state.score.join(" / ")}</p>
+    ${[...state.players].sort((a, b) => b.kills - a.kills).map((p) => `<div class="row"><b>${safe(p.name)}</b><span>${p.kills} K / ${p.deaths} D</span></div>`).join("")}<div class="actions">${button("exit", "Title")}${this.local ? "" : button("leave", "Room browser", "primary")}</div>`);
+        return;
+      }
+      this.pending = state.wait ? [] : this.pending.filter((i) => i.seq > me.seq);
+      this.predicted = { ...me };
+      if (me.hp > 0 && !state.wait) for (const i of this.pending) movePilot(this.predicted, i, this.walls);
+      if (this.previous && this.previous.players.find((p) => p.id === me.id)?.hp > me.hp) this.audio.play("hurt");
+      const coop = state.mode === "coop";
+      $("matchTop").textContent = modes[state.mode][0] + "  /  " + (coop ? "Wave " + state.wave + "/5 \xB7 Core " + state.core + " \xB7 " + state.stock + " metal" : state.mode === "royale" ? state.players.filter((p) => p.hp > 0).length + " alive" : state.score.join(" : ")) + "   \xB7   " + Math.max(0, state.remaining) + "s";
+      $("matchKeys").textContent = state.wait ? "Round " + state.round + " in " + Math.ceil(state.wait / 25) : !me.hp ? coop ? "Down \xB7 Ally must hold E nearby" : "Spectating \xB7 " + (state.mode === "team" ? "Respawn " + Math.ceil(me.respawn) : "Eliminated") : coop ? "B Place turret (20) \xB7 Hold E revive / repair \xB7 Pack " + me.metal + "   " + state.lastTrade : "WASD Move  \xB7  Hold fire to shoot  \xB7  " + me.kills + " eliminations";
+    }
+    update(dt, keys2, mouse2, fps2) {
+      if (!this.state || this.state.result) return;
+      const s = this.state, now = performance.now(), axis = (a, b) => +keys2.has(a) - keys2.has(b);
+      const focus = this.me.hp ? this.predicted : s.players.find((p) => p.hp) || this.me;
+      const camera = drawArena(this.view, s, this.previous, this.predicted, focus, this.walls, mouse2, clampFraction((now - this.lastFrame) / 40));
+      this.acc += dt;
+      while (this.acc >= STEP) {
+        this.acc -= STEP;
+        const msg = { type: "input", seq: ++this.seq, dx: axis("KeyD", "KeyA"), dy: axis("KeyS", "KeyW"), a: camera, fire: this.fire, action: keys2.has("KeyE"), build: keys2.has("KeyB") };
+        if (this.local) {
+          this.local.accept(this.id, msg);
+          this.local.step();
+          this.frame(this.local.snapshot());
+          if (this.state.result) return;
+        } else if (this.socket?.readyState === 1) {
+          this.send(msg);
+          if (!s.wait) this.pending.push(msg);
+          if (this.pending.length > 15) this.pending.shift();
+          if (this.me.hp && !s.wait) movePilot(this.predicted, msg, this.walls);
+        }
+        if (this.fire && this.me.hp && !s.wait && now - (this.lastShot || 0) > 180) {
+          this.audio.play("gun");
+          this.lastShot = now;
+        }
+      }
+      if (!this.local && now - this.lastPing > 1400) {
+        this.send({ type: "ping", stamp: now });
+        this.lastPing = now;
+      }
+      if (now - this.traffic >= 1e3) {
+        this.rate = (this.received + this.sent) / (now - this.traffic);
+        this.traffic = now;
+        this.received = this.sent = 0;
+      }
+      $("matchInfo").textContent = (this.local ? "PRACTICE" : this.socket?.readyState === 1 ? this.ping + " ms" : "Reconnecting") + "   /   " + Math.ceil(this.me.hp) + " HP" + (this.settings.debug ? " \xB7 " + Math.round(fps2) + " FPS \xB7 " + (dt * 1e3).toFixed(1) + " ms \xB7 25 Hz \xB7 " + (this.rate || 0).toFixed(1) + " KB/s \xB7 " + s.players.filter((p) => !p.ai).length + " humans \xB7 " + (s.foes.length + s.players.length + s.shots.length) + " entities" : "");
+    }
+  };
+  var clampFraction = (n) => Math.max(0, Math.min(1, n));
+
   // src/economy.js
   var structure = (type, x, y) => ({
     kind: "building",
@@ -2352,415 +3057,6 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     }
   };
 
-  // src/frontier.js
-  var houses = [
-    ["Neon Vanguard", "Marshal Vega", "#3ee4ff", "Fortify the bridges", 0, 1, "We trade steel for safe passage. Protect the line."],
-    ["Machine Collective", "Node 47", "#c493ff", "Reclaim the grid", 1, 0, "Consensus favors synthesis. Resistance raises our price."],
-    ["Crimson Syndicate", "Rook", "#ff5272", "Control fuel depots", 4, 4, "Every road pays a toll. Friends get a discount."],
-    ["Forgotten Colonists", "Eli Sol", "#8bfc90", "Revive the green belt", 2, 3, "Our seeds survived the fires. Help us find water."]
-  ];
-  var zones = [
-    ["Hull Nine", "Spaceport hangar", -4096, 3072, 7, 0, 4, "Coolant breach. Stay clear of the engine vents.", "The last shuttle launched empty. The flight recorder still hears breathing."],
-    ["Deep Helix", "Subterranean laboratory", 4096, 1024, 8, 2, 3, "Disable the reactor by purging its three relays.", "The growth tanks were built to preserve memories. One still holds Mira\u2019s voice."],
-    ["Black Vault", "Classified arsenal", 3072, -4096, 9, 4, 1, "Cut the power to unmask the hidden command chamber.", "An empty suit signed the final evacuation order. The operator was already dead."]
-  ];
-  var bosses = [
-    ["LEVIATHAN", 1850, 84, 29, 770, 328, 16, 1.7, "#ff9d38"],
-    ["THE ARCHITECT", 1630, 70, 28, 760, 370, 13, 1.8, "#ba77ff"],
-    ["VOID REAPER", 1440, 132, 24, 785, 224, 14, 1.35, "#fc326e"]
-  ];
-  enemies.push(...bosses);
-  var towns = ["Aegis Station", "Arc Furnace", "Ember Gate", "Moss Landing", "North Ferry", "Spindle", "Starfall", "Old Canal"];
-  var coordinates = [[-1024, 1024], [1536, -1024], [-2048, -1024], [1536, 2048], [-1024, -2048], [2560, 512], [-2048, 2560], [512, 1536]];
-  function initialize(s) {
-    const v = s.v2;
-    if (!v || v.factions.length) return;
-    v.factions = houses.map((h, i) => ({ rep: [10, -28, -16, 5][i], stock: [80, 20, 15, 17, 11, 5], units: 4, tech: 1, allies: [], action: "Gather", turn: 0 }));
-    v.towns = coordinates.map(([x, y], i) => ({ x, y, id: i, owner: i < 4 ? i : -1, name: towns[i], kind: "town", hp: i < 4 ? 150 : 0, buildings: i < 4 ? 1 : 0 }));
-    v.gates = zones.map(([name, , x, y], i) => ({ x, y, name, id: i, kind: "gate" }));
-    const rnd = random(hash(s.seed + "-events"));
-    v.caches = Array.from({ length: 9 }, (_, i) => ({ x: 512 * (Math.floor(rnd() * 15) - 7), y: 512 * (i % 2 ? -1 : 1) * (3 + Math.floor(rnd() * 6)) + 128, name: "Echo " + (i + 1), kind: "echo", id: i }));
-    v.stations = [{ name: "Haven rail", kind: "station", x: 0, y: -192, id: 0 }, ...v.towns.slice(0, 4).map((t, i) => ({ kind: "station", x: t.x, y: t.y + 128, name: t.name + " rail", id: i + 1 }))];
-    v.route = null;
-    v.fields = [];
-    v.market = { stock: [120, 20, 15, 16, 13, 7], rep: 0 };
-  }
-  function factionTurn(g) {
-    const { s } = g, v = s.v2;
-    for (const [i, f] of v.factions.entries()) {
-      const h = houses[i], own = v.towns.filter((t) => t.owner === i), rnd = random(hash(s.seed + ":" + i + ":" + f.turn++));
-      const goodsRate = 1 + own.reduce((n, t) => n + t.buildings, 0);
-      for (let j = 0; j < 6; j++) f.stock[j] = Math.min(300, f.stock[j] + (j === h[4] ? goodsRate * 2 : j === 0 ? goodsRate : 1));
-      const ally = v.factions[(i + 1) % 4];
-      if (f.turn % 7 === 0 && i % 2 === 0) {
-        f.allies = f.allies.length ? [] : [i + 1];
-        ally.allies = f.allies.length ? [i] : [];
-      }
-      if (f.allies.length) {
-        const partner = v.factions[f.allies[0]], product = h[4];
-        if (f.stock[product] > 2) {
-          f.stock[product] -= 2;
-          partner.stock[product] += 2;
-        }
-      }
-      const damaged = own.find((t) => t.hp < 120);
-      if (damaged && f.stock[0] >= 6) {
-        f.stock[0] -= 6;
-        damaged.hp += 40;
-        f.action = "Rebuilding " + damaged.name;
-      } else if (f.turn % 4 === 0 && f.tech < 8 && f.stock[2] >= 4) {
-        f.stock[2] -= 4;
-        f.tech++;
-        f.action = "Researching weapons";
-      } else if (f.units < 4 + f.tech && f.stock[0] >= 8) {
-        f.units++;
-        f.stock[0] -= 8;
-        f.action = "Recruiting";
-      } else if (own.some((t) => t.buildings < 4) && f.turn % 3 === 0 && f.stock[0] >= 12) {
-        const t = own.find((a) => a.buildings < 4);
-        t.buildings++;
-        f.stock[0] -= 12;
-        t.hp += 25;
-        f.action = "Building at " + t.name;
-      } else {
-        const available = v.towns.filter((t) => t.owner !== i && !f.allies.includes(t.owner));
-        const neutral2 = available.filter((t) => t.owner === -1);
-        const target = neutral2[0] || available[Math.floor(rnd() * available.length)];
-        if (!target) continue;
-        const defender = v.factions[target.owner];
-        if (defender && defender.units > f.units + 1) {
-          f.action = "Retreating";
-          f.units++;
-          continue;
-        }
-        if (defender) {
-          target.hp -= 10 + f.tech * 6 + f.units * 4;
-          f.units = Math.max(0, f.units - 2);
-          defender.units = Math.max(0, defender.units - 1);
-          defender.action = "Defending " + target.name;
-        }
-        f.action = "Assault on " + target.name;
-        if (target.hp <= 0) {
-          target.owner = i;
-          target.hp = 155;
-          target.buildings = 1;
-          f.action = "Secured " + target.name;
-        }
-      }
-    }
-    for (const t of v.towns) {
-      if (t.owner < 0 || dist(t, s.p) > 820) continue;
-      const owner = v.factions[t.owner];
-      if (owner.rep < 0 && owner.units && s.bots.filter((e) => e.outpost === t.id).length < 2) {
-        const point2 = g.free(t, 105);
-        g.spawn(houses[t.owner][5], point2.x, point2.y, { faction: t.owner, outpost: t.id, max: 70 + owner.tech * 22, hp: 70 + owner.tech * 22, alert: 5 });
-      }
-      if (owner.rep >= 25) {
-        for (const e of s.bots) if (e.faction !== t.owner && dist(e, t) < 425) g.hit(e, 35 + owner.tech * 15);
-      }
-    }
-  }
-  function diplomacy(g, i, act) {
-    const f = g.s.v2.factions[i];
-    if (!f) return;
-    if (act === "aid" && g.pay([10, 0, 0, 2])) {
-      f.rep = Math.min(100, f.rep + 18);
-      f.stock[0] += 10;
-      f.stock[3] += 2;
-    } else if (act === "sabotage" && g.pay([0, 8])) {
-      f.units = Math.max(0, f.units - 3);
-      f.rep = Math.max(-100, f.rep - 25);
-      for (const t of g.s.v2.towns) if (t.owner === i) t.hp = Math.max(1, t.hp - 50);
-    } else return;
-    g.notify(f.rep >= 25 ? "Alliance active \xB7 Defensive fire online" : "Reputation " + f.rep);
-  }
-  function quote(g, i, buy, house = -1) {
-    const v = g.s.v2, f = v.factions[house] || v.market;
-    const base = [1, 2, 4, 3, 3, 12][i];
-    const value = Math.max(2, Math.ceil(base * (1 + (18 - Math.min(36, f.stock[i])) / 42) * (1 - f.rep * 2e-3) * (houses[house]?.[4] === i ? 0.75 : 1)));
-    return buy ? value : Math.max(1, value - 2);
-  }
-  function exchange(g, kind, id, house, nonce) {
-    const { s } = g, { v2: v, p, stock } = s, f = v.factions[house] || v.market;
-    if (!Number.isInteger(house) || house < -1 || house > 3) return false;
-    if (!Number.isSafeInteger(nonce) || nonce !== v.historySequence + 1 || !Number.isInteger(id)) return false;
-    let cost2 = 0, desc = "";
-    const buy = kind === "buy";
-    if ((buy || kind === "sell") && id > 0 && goods[id]) {
-      cost2 = quote(g, id, buy, house) * (buy ? 1 : -1);
-      if (buy && (stock[id] >= g.cap || f.stock[id] < 1) || !buy && (!stock[id] || f.stock[0] < -cost2) || stock[0] < cost2 || stock[0] - cost2 > g.cap) return false;
-      f.stock[id] += buy ? -1 : 1;
-      stock[id] += buy ? 1 : -1;
-      desc = (buy ? "Buy " : "Sell ") + goods[id];
-    } else if (["purchase", "vend"].includes(kind) && id >= 5 && weapons[id]) {
-      const take = kind === "purchase";
-      cost2 = (26 + tiers.indexOf(weapons[id][4]) * 14) * (take ? 1 : -0.5);
-      if (p.weapons.includes(id) === take || stock[0] < cost2 || stock[0] - cost2 > g.cap || f.stock[0] < -cost2 || v.reload > 0) return false;
-      if (take) {
-        p.weapons.push(id);
-        gear(s, id);
-        p.weapon = id;
-      } else {
-        p.weapons = p.weapons.filter((w) => w !== id);
-        if (p.weapon === id) p.weapon = 0;
-        delete v.equipment[id];
-      }
-      desc = (take ? "Acquire " : "Sell ") + weapons[id][0];
-    } else if (kind === "commission" && id === 0 && p.med + p.cell < g.pack && stock[0] >= 12) {
-      cost2 = 12;
-      p.med++;
-      desc = "Commission medkit";
-    } else return false;
-    stock[0] -= cost2;
-    f.stock[0] += cost2;
-    v.historySequence = nonce;
-    v.history.unshift(desc + " \xB7 " + (cost2 > 0 ? "\u2212" : "+") + Math.abs(cost2) + " metal");
-    v.history.length = Math.min(20, v.history.length);
-    g.sound("pickup");
-    return true;
-  }
-  function markers(v) {
-    if (!v) return [];
-    return [...v.towns, ...v.stations, ...v.gates, ...v.caches, ...v.route?.keys || []];
-  }
-  function travel(g, id) {
-    const v = g.s.v2, station = v.stations[id];
-    if (v.ride !== -1 || !station || !v.activated.includes(id) || !v.stations.some((o) => dist(o, g.s.p) < 96 && v.activated.includes(o.id)) || v.route) return false;
-    if (g.world.collision(station.x, station.y, 24)) return false;
-    g.s.p.x = station.x;
-    g.s.p.y = station.y;
-    g.load();
-    g.scan();
-    g.sound("level");
-    return true;
-  }
-  function encounter(g, o) {
-    const { s } = g, v = s.v2;
-    if (o.kind === "station") {
-      if (!v.activated.includes(o.id)) v.activated.push(o.id);
-      g.events.open?.("rail", o);
-    } else if (o.kind === "town") {
-      if (o.owner < 0) g.notify("Abandoned outpost \xB7 Territory unclaimed");
-      else g.events.open?.("trade", o);
-    } else if (o.kind === "echo") {
-      v.logs.push(o.name + " \xB7 " + ["We marked a safe railway below Haven.", "Warden holds the western factories.", "The shipyards went dark at 03:12.", "Three relays guard the vault."][o.id % 4]);
-      v.caches.splice(v.caches.indexOf(o), 1);
-      g.collect([24, 10, 4, 6, 2, 1]);
-      g.xp(55);
-      g.notify("Terminal log recovered \xB7 See Journal");
-      for (let j = 0; j < 3; j++) {
-        const q = g.free(o, 210);
-        g.spawn(j, q.x, q.y, { alert: 5 });
-      }
-    } else if (o.kind === "gate") {
-      if (v.cleared.includes(o.id)) {
-        g.notify("Vault cleared \xB7 Reward secured");
-        return true;
-      }
-      if (v.route) {
-        g.notify("Finish or abandon your active expedition first");
-        return true;
-      }
-      const zone = zones[o.id], keys2 = [];
-      for (let k = 0; k < o.id + 2; k++) {
-        const angle2 = k * Math.PI * 2 / (o.id + 2);
-        const node2 = { kind: "key", name: ["Salvage flight recorder", "Purge cooling relay", "Disarm vault lock"][o.id], x: o.x + Math.round(Math.cos(angle2) * 256), y: o.y + Math.round(Math.sin(angle2) * 256) };
-        keys2.push(node2);
-        for (let j = 0; j < 2; j++) {
-          const pt = g.free(node2, 95);
-          g.spawn(zone[5 + j], pt.x, pt.y, { alert: 4 });
-        }
-      }
-      v.route = { id: o.id, keys: keys2 };
-      g.notify(zone[7]);
-      s.mark = null;
-    } else if (o.kind === "key") {
-      v.route.keys.splice(v.route.keys.indexOf(o), 1);
-      g.collect([8, 4, 3, 1]);
-      g.xp(30);
-      if (!v.route.keys.length) {
-        const id = v.route.id, gate = v.gates[id];
-        g.spawn(zones[id][4], gate.x, gate.y, { alert: 30 });
-      }
-    } else return false;
-    return true;
-  }
-  function bossReward(g, e) {
-    const v = g.s.v2, id = e.type - 7, zone = zones[id];
-    if (!v || !zone || v.cleared.includes(id)) return;
-    v.cleared.push(id);
-    v.route = null;
-    v.fields = [];
-    v.logs.push(zone[0] + " \xB7 " + zone[8]);
-    const w = [16, 19, 13][id];
-    if (!g.s.p.weapons.includes(w)) g.s.p.weapons.push(w);
-    gear(g.s, w).rank = 4;
-    g.notify("Recovered " + weapons[w][0] + " Mk IV");
-    g.collect([38, 20, 8, 11, 4, 4]);
-  }
-  function tactics(g, e, dt) {
-    const { s } = g, v = s.v2, p = s.p;
-    if (e.type < 7 || !v) return;
-    e.special = (e.special ?? 2) - dt;
-    if (e.special > 0) return;
-    if (!e.warn) {
-      e.warn = { x: p.x, y: p.y };
-      e.special = 1.15;
-      e.veiled = e.type === 9;
-      g.sound("alert");
-      return;
-    }
-    const target = e.warn;
-    e.special = 5 - e.phase * 0.72;
-    e.warn = null;
-    e.veiled = false;
-    if (e.type === 7) {
-      const a = Math.atan2(target.y - e.y, target.x - e.x);
-      for (let j = 0; j < 45 && dist(e, target) > 12; j++) g.world.move(e, Math.cos(a) * 7, Math.sin(a) * 7, e.r);
-      if (dist(p, target) < 110) g.hurt(34);
-      g.explode(target, 110, "#ff8932");
-      for (const b of [...s.base]) if (dist(target, b) < 110) g.hurt(110, b);
-    } else if (e.type === 8) {
-      v.fields.push({ ...target, until: s.time + 9 });
-      g.explode(target, 98, "#bf6aff");
-    } else {
-      const spot = g.free(target, 64);
-      e.x = spot.x;
-      e.y = spot.y;
-      for (let j = 0; j < e.phase; j++) {
-        const a = g.free(e, 125);
-        g.spawn(4, a.x, a.y, { hp: 1, alert: 6, decoy: true });
-      }
-      if (dist(p, target) < 88) g.hurt(21);
-      g.explode(target, 88, "#d02aff");
-    }
-  }
-  function frontierStep(g, dt) {
-    const { s } = g, v = s.v2;
-    if (!v) return;
-    if (s.tick > 0 && s.tick % 12 === 0 && v.turn !== s.tick) {
-      factionTurn(g);
-      v.turn = s.tick;
-    }
-    if (v.fields.length) v.fields = v.fields.filter((a) => a.until > s.time);
-    if (v.fields.some((o) => dist(s.p, o) < 98)) g.hurt(13 * dt);
-    if (v.route) {
-      const id = v.route.id, o = v.gates[id];
-      if (dist(s.p, o) > 700) {
-        s.bots = s.bots.filter((e) => e.type !== 7 + id);
-        v.route = null;
-        v.fields = [];
-        g.notify("Expedition abandoned \xB7 Return to the beacon");
-      } else if (hazards(s).some((a) => dist(a, s.p) < 53)) g.hurt((9 + 4 * id) * dt);
-    }
-  }
-  function hazards(s) {
-    const v = s.v2;
-    if (!v?.route) return [];
-    const { x, y, id } = v.gates[v.route.id];
-    return Array.from({ length: 3 + id }, (_, k) => ({ x: x + Math.cos(k * 2 + s.time * 0.24 * id) * 155, y: y + Math.sin(k * 2 + s.time * 0.24 * id) * 155 }));
-  }
-
-  // src/vehicles.js
-  var chassis = [
-    ["Cybercycle", 450, 650, 17, 160, 0.15, 85, 21, 0.12, 25, [18, 3, 0, 2, 1]],
-    ["Armored rover", 294, 406, 23, 430, 0.42, 120, 52, 0.27, 90, [38, 4, 0, 6, 3]],
-    ["Hoverboard", 360, 510, 15, 100, 0.05, 120, 31, 0.18, 12, [16, 10, 2, 1]],
-    ["Combat mech", 217, 750, 24, 520, 0.46, 120, 85, 0.41, 44, [55, 14, 6, 6, 3, 1]],
-    ["Siege tank", 177, 218, 28, 740, 0.61, 105, 155, 0.85, 120, [74, 14, 2, 9, 5, 2]]
-  ];
-  var paints = ["#28f4ff", "#ff3985", "#ffb84b", "#ab8cff", "#7ce879"];
-  var mount = (s) => s.v2?.fleet[s.v2.ride];
-  function vehicle(g, action2, index2) {
-    const { s } = g, { v2: v, p } = s;
-    if (!v || g.dead) return false;
-    if (action2 === "order") {
-      if (!Number.isInteger(index2) || index2 < 0) return false;
-      const model = chassis[index2];
-      if (!model || v.fleet.length >= 8 || !g.can(model[10])) return false;
-      const a2 = g.free(p, 82);
-      if (g.world.collision(a2.x, a2.y, model[3]) || dist(p, a2) > 135 || v.fleet.some((f2) => dist(f2, a2) < 45)) return false;
-      g.pay(model[10]);
-      v.fleet.push({ ...a2, type: index2, hp: model[4], fuel: model[6], cargo: 0, paint: index2, vx: 0, vy: 0, heading: 0 });
-      g.notify("Vehicle delivered \xB7 press V to board");
-      return true;
-    }
-    if (action2 === "toggle") {
-      if (v.ride !== -1) {
-        const f2 = mount(s);
-        f2.vx = f2.vy = 0;
-        v.ride = -1;
-        return true;
-      }
-      let best = 108;
-      for (const [id, other] of v.fleet.entries()) if (dist(p, other) < best && g.world.clear(p, other)) {
-        best = dist(p, other);
-        index2 = id;
-      }
-      action2 = "board";
-    }
-    const f = v.fleet[index2];
-    if (!f || dist(f, p) > 135) return false;
-    const a = chassis[f.type];
-    if (action2 === "board" && v.ride === -1 && g.world.clear(p, f)) {
-      p.x = f.x;
-      p.y = f.y;
-      v.ride = index2;
-      p.dodge = 0;
-    } else if (action2 === "paint") f.paint = (f.paint + 1) % paints.length;
-    else if (action2 === "repair" && f.hp < a[4] && g.pay([Math.ceil((a[4] - f.hp) / 35)])) f.hp = a[4];
-    else if (action2 === "refill" && f.fuel < a[6] && g.pay(f.type === 2 || f.type === 3 ? [0, 5] : [0, 0, 0, 0, 2])) f.fuel = a[6];
-    else if (action2 === "load" && f.cargo < a[9] && s.stock[0] > 0) {
-      const n = Math.min(10, a[9] - f.cargo, s.stock[0]);
-      s.stock[0] -= n;
-      f.cargo += n;
-    } else if (action2 === "unload" && f.cargo > 0 && g.cap > s.stock[0]) {
-      const n = Math.min(10, g.cap - s.stock[0], f.cargo);
-      s.stock[0] += n;
-      f.cargo -= n;
-    } else return false;
-    return true;
-  }
-  function drive(g, i, dt) {
-    const { p } = g.s, f = mount(g.s), a = chassis[f.type];
-    const dx = i.dx || 0, dy = i.dy || 0, n = Math.max(1, Math.hypot(dx, dy)), top = f.fuel > 0 ? a[1] : 0;
-    const ease = 1 - Math.exp(-dt * a[2] / a[1] * (f.type === 2 ? 1.2 : 2.6));
-    f.vx += (dx / n * top - f.vx) * ease;
-    f.vy += (dy / n * top - f.vy) * ease;
-    if (Math.hypot(f.vx, f.vy) > 10) {
-      f.heading = Math.atan2(f.vy, f.vx);
-      g.world.move(p, f.vx * dt, f.vy * dt, a[3]);
-      f.fuel = Math.max(0, f.fuel - dt);
-      f.x = p.x;
-      f.y = p.y;
-      if ((f.engine = (f.engine || 0) - dt) < 0) {
-        g.sound("engine", f.type);
-        f.engine = 0.22;
-      }
-    }
-    i.dodge = false;
-    if (i.attack) mountedShot(g);
-  }
-  function mountedShot(g) {
-    const { p } = g.s, f = mount(g.s), a = chassis[f.type];
-    if (p.cd > 0 || f.fuel <= 0) return;
-    p.cd = a[8];
-    f.fuel = Math.max(0, f.fuel - 0.2);
-    g.fire(p, p.angle, 810, a[7], paints[f.paint], false, f.type > 2 ? 100 : 0);
-    g.sound("gun", f.type + 3);
-  }
-  function impact(g, n) {
-    const s = g.s, v = s.v2, f = mount(s);
-    f.hp -= n * (1 - chassis[f.type][5]);
-    if (f.hp <= 0) {
-      g.explode(f, 128, "#ff7134");
-      v.fleet.splice(v.ride, 1);
-      v.ride = -1;
-      s.p.immune = 1;
-      g.notify("Vehicle destroyed \xB7 cargo lost");
-    }
-  }
-
   // src/combat.js
   var tau = Math.PI * 2;
   var angle = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
@@ -2912,6 +3208,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         if (s.v2.look.cls === 5) s.p.hp = Math.min(s.p.maxHp, s.p.hp + 4);
       }
       if (e.origin) s.spawns[e.origin] = s.time + 150;
+      if (s.v2 && e.faction != null) {
+        const f = s.v2.factions[e.faction];
+        f.rep = Math.max(-100, f.rep - 3);
+        f.units = Math.max(0, f.units - 1);
+      }
       if (e.type >= 7) bossReward(this, e);
       else if (e.type >= 5) {
         if (e.type === 5) s.archon = true;
@@ -3127,6 +3428,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         }
       }
       let target = !buff(s, "cloak") && e.alert > 0 && d < (e.raid ? 220 : 820) ? p : null;
+      if (!boss && s.v2 && e.raid) {
+        const gun = nearest(s.base, e, 310, (b) => b.type === 5 && b.powered);
+        if (gun && (!target || d > 145)) target = gun;
+      }
       if (!target && !boss) target = nearest(s.base, e, e.raid ? Infinity : 330);
       if (!target && e.raid && s.mode === "survival") target = p;
       if (!target) {
@@ -3145,7 +3450,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       let move = stats[2] * dt * (e.slow > 0 ? 0.48 : 1) * (this.night ? 1.12 : 1);
       if (s.v2 && !boss && target === p) {
         const v = s.v2, pressure = Math.min(0.45, v.mastery[p.weapon] / 160);
-        if (v.look.cls === 3 || p.weapon === 1) range *= p.weapon === 1 ? 1.22 : 0.88;
+        if (t < 3) {
+          if (v.look.cls === 3 || p.weapon === 1) range *= p.weapon === 1 ? 1.22 : 0.88;
+          if (e.wing && len > range * 1.1 && clear2) dir += e.wing * Math.min(0.54, 128 / len);
+          if (v.look.cls === 0 && Math.cos(p.angle - e.angle) < -0.75 && len < range) dir += e.seed < 3 ? -0.42 : 0.42;
+        }
         if (e.hp < e.max * 0.27 && e.cd > 0.25 && d < 360) {
           e.state = "regroup";
           if (!e.cover || e.cover.until < s.time) {
@@ -3170,6 +3479,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         }
         if (e.cd <= 0) {
           const n = stats[6] * this.difficulty;
+          if (e.wing != null && !melee && s.v2) {
+            for (const ally of this.neighbors(e)) if (ally !== e && ally.squad === e.squad && ally.alert > 0 && dist(e, ally) < 200 && ally.cd > 0.22 && ally.cd < 0.62) ally.cd = 0.18;
+          }
           if (melee) this.hurt(n, target, e.angle + Math.PI);
           else {
             const spread = boss ? e.phase * 2 - 1 : t === 1 ? 1 : 0;
@@ -3544,6 +3856,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         this.notify("Move closer to a deposit, signal or structure");
         return;
       }
+      if (o.kind === "town" || o.type === "trade" || o.type === "rescue") this.sound("talk");
       if (s.v2 && encounter(this, o)) return;
       if (o.kind === "building") {
         if (!o.type && s.stage === 6) {
@@ -3694,7 +4007,12 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         dodge: 0
       });
       s.stock = s.stock.map((n) => n - Math.floor(n * 0.15));
-      if (s.v2) s.v2.ride = -1;
+      if (s.v2) {
+        s.v2.ride = -1;
+        s.v2.buff = {};
+        s.v2.charge = 0;
+      }
+      this.fade = 0;
       s.survivalStart = s.time;
       this.dead = false;
       this.shots.length = 0;
@@ -3715,6 +4033,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         const point2 = this.free(start2, 100);
         this.spawn(i === 0 ? 1 : i % 3 ? 0 : 3, point2.x, point2.y, {
           raid: true,
+          ...s.v2 ? { squad: "raid-" + s.raids + "-" + Math.floor(i / 3), wing: i % 3 - 1 } : {},
           alert: 60
         });
       }
@@ -4057,6 +4376,8 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         const ctx = this.ctx;
         this.music = ctx.createGain();
         this.sfx = ctx.createGain();
+        this.ui = ctx.createGain();
+        this.ui.connect(ctx.destination);
         this.music.connect(ctx.destination);
         this.sfx.connect(ctx.destination);
         this.volume();
@@ -4076,10 +4397,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       const s = this.settings;
       if (this.ctx) {
         this.music.gain.value = s.mute ? 0 : s.music / 100;
+        this.ui.gain.value = s.mute ? 0 : (s.ui ?? s.sfx) / 100;
         this.sfx.gain.value = s.mute ? 0 : s.sfx / 100;
       }
     }
-    tone(hz, end, duration, volume, wave = "sine", bus = this.sfx, at2 = this.ctx.currentTime) {
+    tone(hz, end, duration, volume, wave = "sine", bus = this.sfx, at2 = this.ctx.currentTime, pan = 0) {
       const ctx = this.ctx, osc = ctx.createOscillator(), gain = ctx.createGain();
       osc.type = wave;
       osc.frequency.setValueAtTime(hz, at2);
@@ -4088,26 +4410,40 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       gain.gain.linearRampToValueAtTime(volume, at2 + 8e-3);
       gain.gain.exponentialRampToValueAtTime(1e-4, at2 + duration);
       osc.connect(gain);
-      gain.connect(bus);
+      if (pan && ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        p.pan.value = Math.max(-1, Math.min(1, pan));
+        gain.connect(p);
+        p.connect(bus);
+      } else gain.connect(bus);
       osc.start(at2);
       osc.stop(at2 + duration + 0.02);
     }
-    tick(active) {
+    tick(active, g, online) {
       if (!this.ctx || this.ctx.state !== "running") return;
       const now = this.ctx.currentTime;
       if (now + 0.08 < this.next) return;
       this.next = Math.max(now, this.next);
-      const i = this.beat++, root = [55, 41.203, 49, 36.71][(i >> 4) % 4], freq = root * [4, 6, 8, 12, 9, 8, 6, 8][i % 8];
+      const s = g?.s, boss = g?.active?.some((o) => o.type >= 5 && Math.hypot(o.x - s.p.x, o.y - s.p.y) < 900);
+      const combat2 = online || boss || s?.raid || s && s.time - s.p.lastHit < 5 || g?.active?.some((o) => o.alert > 0);
+      const theme = boss ? [36.71, 38.89, 36.71, 32.7] : combat2 ? [49, 49, 46.25, 41.203] : g?.night ? [41.203, 61.74, 55, 51.91] : [55, 41.203, 49, 36.71];
+      const i = this.beat++, root = theme[(i >> 4) % 4], freq = root * [4, 6, 8, 12, 9, 8, 6, 8][i % 8];
       if (i % 4 === 0) this.tone(root * 2, root * 2, 1.8, 0.102, "triangle", this.music, this.next);
       if (i % 2 === 0 || active) this.tone(freq, freq * 0.998, 0.62, i % 2 ? 0.024 : 0.061, "sine", this.music, this.next);
       if (i % 4 === 0 && active) this.tone(130, 38, 0.26, 0.12, "sine", this.music, this.next);
-      this.next += active ? 0.177 : 0.245;
+      if (combat2 && i % 2 === 0) this.tone(root * 3, root, 0.19, boss ? 0.055 : 0.042, "sawtooth", this.music, this.next);
+      if (boss && i % 4 === 3) this.tone(330, 40, 0.15, 0.09, "triangle", this.music, this.next);
+      if (s && s.weather && i % 4 === 1) this.tone(1400, 44, 0.88, 0.018, "triangle", this.sfx, this.next, Math.sin(i));
+      this.next += boss ? 0.122 : combat2 ? 0.15 : active ? 0.177 : 0.245;
     }
-    play(name) {
+    play(name, id = 0, pan = 0) {
       if (!this.ctx || this.settings.mute) return;
       const bank = {
         ui: [750, 1320, 0.082, 0.07],
-        gun: [240, 45, 0.14, 0.12, "sawtooth"],
+        gun: [180 + id * 37, 35 + id * 6, 0.11 + id % 4 * 0.023, 0.115, ["sawtooth", "square", "triangle"][id % 3]],
+        engine: [55 + id * 12, 40 + id * 10, 0.35, 0.035, "sawtooth"],
+        skill: [245, 1700, 0.44, 0.105, "triangle"],
+        talk: [490, 664, 0.22, 0.08, "triangle"],
         boom: [138, 23, 0.46, 0.23, "triangle"],
         slash: [600, 38, 0.19, 0.13, "triangle"],
         hurt: [175, 50, 0.16, 0.09, "square"],
@@ -4117,7 +4453,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         alert: [470, 245, 0.34, 0.065, "square"],
         level: [380, 1430, 0.6, 0.125]
       };
-      if (bank[name]) this.tone(...bank[name]);
+      if (bank[name]) {
+        const [hz, end, life, level, wave] = bank[name];
+        this.tone(hz, end, life, level, wave, name === "ui" ? this.ui : this.sfx, this.ctx.currentTime, pan);
+      }
     }
   };
 
@@ -4245,7 +4584,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     } = s;
     switch (id) {
       case "death":
-        return `<h3 class="pink">Commander down</h3><p>The uplink can print a new body. Recovery costs 15% of stored resources. Buildings, research and mission progress are retained. ${s.mode === "survival" && !s.won ? "Your survival timer will restart." : ""}</p>${btn2("respawn", "Respawn at Haven", "wide primary")}${btn2("quit", "Return to title", "wide")}`;
+        return `<div class="down">${icon("bot")}</div><h3 class="pink">Commander down</h3><p>The uplink can print a new body. Recovery costs 15% of stored resources. Buildings, research and mission progress are retained. ${s.mode === "survival" && !s.won ? "Your survival timer will restart." : ""}</p>${btn2("respawn", "Respawn at Haven", "wide primary")}${btn2("quit", "Return to title", "wide")}`;
       case "victory":
         return `<span class="label">Operation complete</span><p>${s.mode === "campaign" ? "The Spire falls silent. Your engineer reroutes the Genesis signal through Haven. One by one, lights come back on across the frontier." : "Ten minutes under siege. Your signal has reached the evacuation fleet and the survivors are safe."}</p>
  <p>${clock(s.time)} elapsed \xB7 ${s.metrics.kills} machines defeated \xB7 ${s.metrics.defenses} raids repelled</p>${btn2("close", "Continue exploring", "wide primary")}${btn2("quit", "Save and return", "wide")}`;
@@ -4375,7 +4714,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     $3("boss").hidden = !boss;
     if (boss) $3("boss").innerHTML = `${enemies[boss.type][0]} &nbsp; // &nbsp; PHASE 0${boss.phase}<div class="health"><b style="width:${100 * boss.hp / boss.max}%"></b></div>`;
     $3("debug").hidden = !settings2.debug;
-    if (settings2.debug) write("debug", Math.round(fps2) + " FPS \xB7 " + (1e3 / fps2).toFixed(1) + " ms \xB7 60 Hz\\n".replace("\\n", "\n") + (g.active?.length || 0) + " active \xB7 " + g.shots.length + " shots\n" + g.world.chunks.size + " chunks \xB7 " + clock(s.time) + "\nX " + Math.round(p.x) + "  Y " + Math.round(p.y));
+    if (settings2.debug) write("debug", Math.round(fps2) + " FPS \xB7 " + (1e3 / fps2).toFixed(1) + " ms \xB7 60 Hz\n" + (g.active?.length || 0) + " active \xB7 " + g.shots.length + " shots\n" + g.world.chunks.size + " chunks \xB7 " + clock(s.time) + "\nX " + Math.round(p.x) + "  Y " + Math.round(p.y));
   }
 
   // src/main.js
@@ -4467,6 +4806,12 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     plan = null;
     screen = id;
     building2 = id === "roster" ? db.list() : b;
+    if (id === "death" && game && settings.motion && !game.fade) {
+      screen = "falling";
+      game.fade = 1e-3;
+      save(true);
+      return;
+    }
     if (id) {
       $3("home").inert = $3("hud").inert = true;
       panel(id, game, building2, settings, saved);
@@ -4485,7 +4830,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       notify("Unable to read save");
       return;
     }
-    slot = id >= 0 ? id : db.next();
+    slot = Number.isInteger(id) && id >= 0 ? id : db.next();
     if (slot === null) {
       notify("No empty slots \xB7 Export a backup and free browser storage");
       return;
@@ -4500,12 +4845,14 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     view.x = state.p.x;
     view.y = state.p.y;
     lastSave = state.time;
-    if (game.dead) show("death");
-    else if (!save(true)) notify("Local saving unavailable");
+    if (game.dead) {
+      game.fade = 1;
+      show("death");
+    } else if (!save(true)) notify("Local saving unavailable");
     render(1);
   }
   function back() {
-    if (screen === "death") return;
+    if (screen === "death" || screen === "falling") return;
     if (game && ["manual", "settings"].includes(screen)) {
       show("pause");
       return;
@@ -4519,6 +4866,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     el.classList.add("chosen");
   }
   function action(act) {
+    if (screen === "falling") return;
     const [id, val] = act.split(":"), i = Number(val);
     audio.start();
     audio.play("ui");
@@ -4889,10 +5237,14 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   function frame(t) {
     const dt = clamp((t - prev) / 1e3, 0, 0.1);
     prev = t;
-    audio.tick(!!arena.state || !!game && !screen);
+    audio.tick(!!arena.state || !!game && !screen, screen ? null : game, !!arena.state);
     if (arena.active) {
       fps += (1 / Math.max(1e-3, dt) - fps) * 0.06;
       arena.update(dt, keys, mouse, fps);
+    } else if (game && screen === "falling") {
+      game.fade = Math.min(1, game.fade + dt * 1.4);
+      render(dt);
+      if (game.fade === 1) show("death");
     } else if (game && !screen) {
       fps += (1 / Math.max(1e-3, dt) - fps) * 0.06;
       acc += dt;

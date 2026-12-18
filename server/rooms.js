@@ -45,7 +45,7 @@ export class Rooms{
   c.room=r;c.member=member;c.prev=null;c.last=this.ticks;member.off=0
   if(r.match){
    const p=r.match.players.find(p=>p.id===c.id)
-   if(p)p.input=neutral()
+   if(p){p.input=neutral();p.seq=0}
    this.snapshot(c,true)
   }else this.lobby(r)
  }
@@ -127,7 +127,9 @@ export class Rooms{
    prev[key]=raw
   }
   c.prev=prev
-  send(c,{type:'frame',full,data,stats:state.result?this.db.stats(c.id):undefined})
+  let stats
+  if(state.result)try{stats=this.db.stats(c.id)}catch{error(c,'Server stats unavailable')}
+  send(c,{type:'frame',full,data,stats})
  }
  step(){
   this.ticks++
@@ -140,7 +142,12 @@ export class Rooms{
    }
    r.match.step()
    if(r.match.result){
-    this.db.finish(r.id,r.match);r.finished=true
+    try{this.db.finish(r.id,r.match)}
+    catch(e){
+     console.error('Match persistence failed',e.message)
+     for(const m of r.members)error(this.clients.get(m.id),'Result confirmed but server progress could not be saved')
+    }
+    r.finished=true
    }
    for(const m of r.members)this.snapshot(this.clients.get(m.id),r.finished)
   }

@@ -87,6 +87,12 @@ function show(id = '', b) {
   plan = null;
   screen = id;
   building = id==='roster'?db.list():b;
+  if(id==='death'&&game&&settings.motion&&!game.fade){
+    screen='falling'
+    game.fade=.001
+    save(true)
+    return
+  }
   if (id) {
     $('home').inert = $('hud').inert = true;
     panel(id, game, building, settings, saved);
@@ -105,7 +111,7 @@ function start(state,id) {
     notify('Unable to read save');
     return;
   }
-  slot=id>=0?id:db.next()
+  slot=Number.isInteger(id)&&id>=0?id:db.next()
   if(slot===null){notify('No empty slots · Export a backup and free browser storage');return}
   game = new Game(state, {
     notify,
@@ -117,11 +123,11 @@ function start(state,id) {
   view.x = state.p.x;
   view.y = state.p.y;
   lastSave = state.time;
-  if (game.dead) show('death');else if (!save(true)) notify('Local saving unavailable');
+  if(game.dead){game.fade=1;show('death')}else if (!save(true)) notify('Local saving unavailable');
   render(1);
 }
 function back() {
-  if (screen === 'death') return;
+  if (screen === 'death'||screen==='falling') return;
   if (game && ['manual', 'settings'].includes(screen)) {
     show('pause');
     return;
@@ -134,6 +140,7 @@ function choose(el) {
   el.classList.add('chosen');
 }
 function action(act) {
+  if(screen==='falling')return
   const [id, val] = act.split(':'),
     i = Number(val);
   audio.start();
@@ -448,8 +455,13 @@ let prev = 0,
 function frame(t) {
   const dt = clamp((t - prev) / 1000, 0, .1);
   prev = t;
-  audio.tick(!!arena.state||!!game && !screen);
+  audio.tick(!!arena.state||!!game&&!screen,screen?null:game,!!arena.state);
   if(arena.active){fps+=((1/Math.max(.001,dt))-fps)*.06;arena.update(dt,keys,mouse,fps)}
+  else if(game&&screen==='falling'){
+    game.fade=Math.min(1,game.fade+dt*1.4)
+    render(dt)
+    if(game.fade===1)show('death')
+  }
   else if (game && !screen) {
     fps += (1 / Math.max(.001, dt) - fps) * .06;
     acc += dt;

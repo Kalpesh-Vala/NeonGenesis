@@ -1,4 +1,4 @@
-import {dist,clamp,random,hash,snap} from './world.js'
+import {dist,random,hash} from './world.js'
 import {weapons,goods,enemies} from './data.js'
 import {gear,tiers} from './operators.js'
 
@@ -38,9 +38,11 @@ export function factionTurn(g){
   const h=houses[i],own=v.towns.filter(t=>t.owner===i),rnd=random(hash(s.seed+':'+i+':'+f.turn++))
   const goodsRate=1+own.reduce((n,t)=>n+t.buildings,0)
   for(let j=0;j<6;j++)f.stock[j]=Math.min(300,f.stock[j]+(j===h[4]?goodsRate*2:j===0?goodsRate:1))
+  // Neighboring leaders offer mutual protection only when their strength is comparable.
   const ally=v.factions[(i+1)%4]
   if(f.turn%7===0&&i%2===0){
-   f.allies=f.allies.length?[]:[i+1];ally.allies=f.allies.length?[i]:[]
+   const accord=Math.abs(ally.units-f.units)<=2&&f.stock[h[4]]>5
+   f.allies=accord?[i+1]:[];ally.allies=accord?[i]:[]
   }
   if(f.allies.length){
    const partner=v.factions[f.allies[0]],product=h[4]
@@ -58,7 +60,14 @@ export function factionTurn(g){
   }else{
    const available=v.towns.filter(t=>t.owner!==i&&!f.allies.includes(t.owner))
    const neutral=available.filter(t=>t.owner===-1)
-   const target=neutral[0]||available[Math.floor(rnd()*available.length)]
+   const rivals=neutral.length?neutral:available
+   const rated=rivals.map(t=>{
+     const foe=v.factions[t.owner]
+     const reach=own.length?Math.min(...own.map(a=>dist(a,t))):dist(v.towns[i],t)
+     const strategy=[t.buildings*9,(foe?.tech||1)*4,-t.hp*.21,-reach*.012][i]
+     return {town:t,score:strategy+12*rnd()-reach*.003}
+   })
+   const target=rated.sort((a,b)=>b.score-a.score)[0]?.town
    if(!target)continue
    const defender=v.factions[target.owner]
    if(defender&&defender.units>f.units+1){f.action='Retreating';f.units++;continue}
@@ -80,6 +89,7 @@ export function factionTurn(g){
    const point=g.free(t,105)
    g.spawn(houses[t.owner][5],point.x,point.y,{faction:t.owner,outpost:t.id,max:70+owner.tech*22,hp:70+owner.tech*22,alert:5})
   }
+  if(owner.rep>=0)for(const e of s.bots)if(e.outpost===t.id&&e.faction===t.owner){e.hp=0;g.burst(e.x,e.y,houses[t.owner][2],6)}
   if(owner.rep>=25){
    for(const e of s.bots)if(e.faction!==t.owner&&dist(e,t)<425)g.hit(e,35+owner.tech*15)
   }
@@ -156,14 +166,23 @@ export function encounter(g,o){
   const zone=zones[o.id],keys=[]
   for(let k=0;k<o.id+2;k++){
    const angle=k*Math.PI*2/(o.id+2)
-   const node={kind:'key',name:['Salvage flight recorder','Purge cooling relay','Disarm vault lock'][o.id],x:o.x+Math.round(Math.cos(angle)*256),y:o.y+Math.round(Math.sin(angle)*256)}
+   const node={index:k,kind:'key',name:['Salvage flight recorder','Purge cooling relay','Disarm vault lock'][o.id],x:o.x+Math.round(Math.cos(angle)*256),y:o.y+Math.round(Math.sin(angle)*256)}
    keys.push(node)
    for(let j=0;j<2;j++){
-    const pt=g.free(node,95);g.spawn(zone[5+j],pt.x,pt.y,{alert:4})
+    const pt=g.free(node,95);g.spawn(zone[5+j],pt.x,pt.y,{alert:4,sector:o.id,squad:'vault-'+o.id,wing:j?1:-1})
    }
   }
-  v.route={id:o.id,keys};g.notify(zone[7]);s.mark=null
+  v.route={id:o.id,keys,started:s.time};g.notify(zone[7]);s.mark=null
  }else if(o.kind==='key'){
+  const route=v.route
+  if(route.id===1&&route.keys[0]!==o){
+    g.notify('Purge relays in order · Follow the gold marker')
+    return true
+  }
+  if(route.id===2&&s.bots.some(e=>e.hp>0&&e.sector===2&&dist(e,o)<155)){
+    g.notify('Destroy nearby sentries before disarming the lock')
+    return true
+  }
   v.route.keys.splice(v.route.keys.indexOf(o),1)
   g.collect([8,4,3,1]);g.xp(30)
   if(!v.route.keys.length){
@@ -194,7 +213,7 @@ export function tactics(g,e,dt){
   g.sound('alert');return
  }
  const target=e.warn
- e.special=5-e.phase*.72;e.warn=null;e.veiled=false
+ e.special=5-e.phase*.72-Math.min(.6,v.mastery[p.weapon]/300);e.warn=null;e.veiled=false
  if(e.type===7){
   const a=Math.atan2(target.y-e.y,target.x-e.x)
   for(let j=0;j<45&&dist(e,target)>12;j++)g.world.move(e,Math.cos(a)*7,Math.sin(a)*7,e.r)
@@ -222,7 +241,7 @@ export function frontierStep(g,dt){
  if(v.route){
   const id=v.route.id,o=v.gates[id]
   if(dist(s.p,o)>700){
-   s.bots=s.bots.filter(e=>e.type!==7+id);v.route=null;v.fields=[];g.notify('Expedition abandoned · Return to the beacon')
+   s.bots=s.bots.filter(e=>e.type!==7+id&&e.sector!==id);v.route=null;v.fields=[];g.notify('Expedition abandoned · Return to the beacon')
   }else if(hazards(s).some(a=>dist(a,s.p)<53))g.hurt((9+4*id)*dt)
  }
 }
@@ -230,5 +249,5 @@ export function hazards(s){
  const v=s.v2
  if(!v?.route)return []
  const {x,y,id}=v.gates[v.route.id]
- return Array.from({length:3+id},(_,k)=>({x:x+Math.cos(k*2+s.time*.24*id)*155,y:y+Math.sin(k*2+s.time*.24*id)*155}))
+ return Array.from({length:3+id},(_,k)=>({x:x+Math.cos(k*Math.PI*2/(3+id)+s.time*.24*id)*155,y:y+Math.sin(k*Math.PI*2/(3+id)+s.time*.24*id)*155}))
 }

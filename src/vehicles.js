@@ -1,4 +1,4 @@
-import {clamp,dist} from './world.js'
+import {dist} from './world.js'
 // model, top speed, acceleration, mass radius, hull, armor, endurance, shot, delay, capacity, cost
 export const chassis=[
  ['Cybercycle',450,650,17,160,.15,85,21,.12,25,[18,3,0,2,1]],

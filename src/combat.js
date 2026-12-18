@@ -156,6 +156,10 @@ export const combat = {
     s.metrics.kills++;
     if(s.v2){s.v2.classXP+=3;if(s.v2.look.cls===5)s.p.hp=Math.min(s.p.maxHp,s.p.hp+4)}
     if (e.origin) s.spawns[e.origin] = s.time + 150;
+    if(s.v2&&e.faction!=null){
+      const f=s.v2.factions[e.faction]
+      f.rep=Math.max(-100,f.rep-3);f.units=Math.max(0,f.units-1)
+    }
     if(e.type>=7)bossReward(this,e)
     else if (e.type >= 5) {
       if (e.type === 5) s.archon = true;else s.metrics.warden++;
@@ -378,6 +382,10 @@ export const combat = {
       }
     }
     let target = !buff(s,'cloak')&&e.alert > 0 && d < (e.raid ? 220 : 820) ? p : null;
+    if(!boss&&s.v2&&e.raid){
+      const gun=nearest(s.base,e,310,b=>b.type===5&&b.powered)
+      if(gun&&(!target||d>145))target=gun
+    }
     if (!target && !boss) target = nearest(s.base, e, e.raid ? Infinity : 330);
     if (!target && e.raid && s.mode === 'survival') target = p;
     if (!target) {
@@ -399,7 +407,12 @@ export const combat = {
     if(s.v2&&!boss&&target===p){
       // Counter repeated long-range fire by approaching on alternating flanks.
       const v=s.v2,pressure=Math.min(.45,v.mastery[p.weapon]/160)
-      if(v.look.cls===3||p.weapon===1)range*=p.weapon===1?1.22:.88
+      if(t<3){
+       if(v.look.cls===3||p.weapon===1)range*=p.weapon===1?1.22:.88
+       // Keep the two wings offset while the central unit advances.
+       if(e.wing&&len>range*1.1&&clear)dir+=e.wing*Math.min(.54,128/len)
+       if(v.look.cls===0&&Math.cos(p.angle-e.angle)<-.75&&len<range)dir+=e.seed<3?-.42:.42
+      }
       if(e.hp<e.max*.27&&e.cd>.25&&d<360){
         e.state='regroup'
         if(!e.cover||e.cover.until<s.time){
@@ -424,6 +437,10 @@ export const combat = {
       }
       if (e.cd <= 0) {
         const n = stats[6] * this.difficulty;
+        if(e.wing!=null&&!melee&&s.v2){
+          // Rally nearby members of the same attack group into a short volley.
+          for(const ally of this.neighbors(e))if(ally!==e&&ally.squad===e.squad&&ally.alert>0&&dist(e,ally)<200&&ally.cd>.22&&ally.cd<.62)ally.cd=.18
+        }
         if (melee) this.hurt(n, target,e.angle+Math.PI);else {
           const spread = boss ? e.phase * 2 - 1 : t === 1 ? 1 : 0;
           for (let j = -spread; j <= spread; j++) this.fire(e, e.angle + j * .16, t === 2 ? 535 : 245 + e.phase * 26, n, stats[8], true);

@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import { Game, initial } from '../src/game.js';
 import { dist } from '../src/world.js';
 
+import {operator} from '../src/operators.js'
+import {decode} from '../src/saves.js'
+for(const version of [1,2]){
+const createState=(...args)=>version===1?initial(...args):operator(initial(...args))
 // No teleports, time skips, grants, invulnerability or direct damage.
-test('full campaign on Commander with a rifle and three medkits', () => {
+test('v'+version+' full campaign on Commander with a rifle and three medkits', () => {
   const log = [],
     opened = [];
-  const g = new Game(initial('test'), {
+  const g = new Game(createState('test'), {
     notify: msg => log.push(msg),
     open: id => opened.push(id)
   });
@@ -84,8 +88,8 @@ test('full campaign on Commander with a rifle and three medkits', () => {
   g.step(1 / 60, {});
   assert.ok(s.time > before);
 });
-test('Explorer survival runs for ten simulated minutes against multiple raids', () => {
-  const s = initial('test', 0, 'survival'),
+test('v'+version+' Explorer survival runs for ten simulated minutes against multiple raids', () => {
+  const s = createState('test', 0, 'survival'),
     g = new Game(s),
     p = s.p;
   s.nextRaid = 64;
@@ -101,4 +105,6 @@ test('Explorer survival runs for ten simulated minutes against multiple raids', 
   assert.ok(s.won && s.time >= 600);
   assert.ok(s.raids >= 4);
   assert.ok(s.metrics.defenses >= 1);
+  assert.ok(decode(JSON.stringify(s)))
 });
+}

@@ -56,7 +56,7 @@ export class Arena{
  }
  reset(){
   this.remaining=this.mode==='duel'?75:this.mode==='team'?240:this.mode==='coop'?360:180
-  this.shots.length=0
+  this.shots.length=0;this.loot.length=0
   this.players.forEach((p,j)=>{
    const side=p.team?1:-1
    const pos=this.mode==='royale'?this.point():{x:this.mode==='coop'?j*55-85:side*655,y:this.mode==='team'?(Math.floor(j/2)-1)*238:this.mode==='coop'?70:0}
@@ -74,7 +74,7 @@ export class Arena{
  // The sender can transfer their own match metal or deposit into the shared treasury.
  transfer(id,to,amount,nonce){
   const p=this.players.find(a=>a.id===id),q=this.players.find(a=>a.id===to)
-  if(this.mode!=='coop'||this.result||!p||p===q||(!q&&to!=='core')||!Number.isSafeInteger(nonce)||nonce<=p.trade
+  if(this.mode!=='coop'||this.result||!p||p.left||q?.left||p===q||(!q&&to!=='core')||!Number.isSafeInteger(nonce)||nonce<=p.trade
    ||!Number.isInteger(amount)||amount<1||amount>p.metal)return false
   p.trade=nonce;p.metal-=amount
   if(q)q.metal+=amount;else this.stock+=amount
@@ -210,9 +210,10 @@ export class Arena{
    if(this.mode==='duel'&&(alive.length<2||this.remaining<=0)){
     const [a,b]=this.players
     if(a.hp!==b.hp)this.score[a.hp>b.hp?0:1]++
-    if(Math.max(...this.score)<2){this.wait=HZ*3;this.round++;return}
+    if(this.round>=3&&this.score[0]===this.score[1]){this.result='Draw';return}
+    if(Math.max(...this.score)<2&&this.round<3){this.wait=HZ*3;this.round++;return}
    }
-   if(Math.max(...this.score)>=(this.mode==='duel'?2:20)||this.remaining<=0){
+   if((this.mode==='duel'&&this.round===3&&alive.length<2)||Math.max(...this.score)>=(this.mode==='duel'?2:20)||this.remaining<=0){
     const winner=this.score[0]>this.score[1]?0:1
     this.result=this.score[0]===this.score[1]?'Draw':(this.mode==='duel'?this.players[winner].name:['Cyan','Crimson'][winner])+' wins'
    }
@@ -223,7 +224,7 @@ export class Arena{
   const nearby=o=>!origin||!origin.hp||dist(origin,o)<1100
   const compact=o=>({...o,x:round(o.x),y:round(o.y)})
   return {tick:this.tick,mode:this.mode,map:this.map,remaining:Math.ceil(this.remaining),wait:this.wait,score:[...this.score],round:this.round,zone:round(this.zone),result:this.result,wave:this.wave,core:this.core,stock:this.stock,lastTrade:this.lastTrade||'',
-   players:this.players.map(({input,spawn,...p})=>compact(p)),foes:this.foes.map(compact),towers:this.towers.map(compact),
+   players:this.players.map(({id,name,ai,team,kills,deaths,metal,seq,trade,hp,respawn,x,y,angle,left,boost})=>compact({id,name,ai,team,kills,deaths,metal,seq,trade,hp:round(hp),respawn:round(respawn),x,y,angle:Math.round(angle*100)/100,left,boost})),foes:this.foes.map(compact),towers:this.towers.map(compact),
    shots:this.shots.filter(nearby).map(b=>({id:b.id,x:round(b.x),y:round(b.y),team:b.team??-1})),loot:this.loot.filter(nearby).map(compact)}
  }
 }

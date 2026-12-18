@@ -122,7 +122,9 @@ test('all expeditions have reachable keys, danger telegraphs, boss phases and un
   assert.equal(v.route.keys.length,id+2)
   for(const o of [...v.route.keys]){
    assert.ok(!g.world.collision(o.x,o.y,14))
-   p.x=o.x;p.y=o.y;g.load();g.interact()
+   p.x=o.x;p.y=o.y;g.load()
+   if(id===2)for(const foe of g.s.bots)if(foe.sector===2)g.hit(foe,500)
+   g.interact()
   }
   const e=g.s.bots.find(b=>b.type===z[4])
   tactics(g,e,3);assert.ok(e.warn)

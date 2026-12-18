@@ -234,6 +234,7 @@ export class Game {
       this.notify('Move closer to a deposit, signal or structure');
       return;
     }
+    if(o.kind==='town'||o.type==='trade'||o.type==='rescue')this.sound('talk')
     if (s.v2&&encounter(this,o))return
     if (o.kind === 'building') {
       if (!o.type && s.stage === 6) {
@@ -388,7 +389,8 @@ export class Game {
       dodge: 0
     });
     s.stock = s.stock.map(n => n - Math.floor(n * .15));
-    if(s.v2)s.v2.ride=-1
+    if(s.v2){s.v2.ride=-1;s.v2.buff={};s.v2.charge=0}
+    this.fade=0
     s.survivalStart = s.time;
     this.dead = false;
     this.shots.length = 0;
@@ -409,8 +411,9 @@ export class Game {
     for (let i = 0; i < Math.min(14, 4 + s.raids + s.difficulty); i++) {
       const point = this.free(start, 100);
       this.spawn(i === 0 ? 1 : i % 3 ? 0 : 3, point.x, point.y, {
-        raid: true,
-        alert: 60
+        raid:true,
+        ...(s.v2?{squad:'raid-'+s.raids+'-'+Math.floor(i/3),wing:i%3-1}:{}),
+        alert:60
       });
     }
     this.notify('Raid incoming · Defend your grid');
