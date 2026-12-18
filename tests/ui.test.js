@@ -1,0 +1,143 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Window } from 'happy-dom';
+import { SAVE } from '../src/game.js';
+test('packaged game boots, navigates, saves and continues in a DOM', async () => {
+  const w = new Window({
+    url: 'http://localhost:3000/',
+    settings: {
+      disableJavaScriptFileLoading: true,
+      disableCSSFileLoading: true
+    }
+  });
+  const d = w.document;
+  const styles = d.createElement('style');
+  styles.textContent = readFileSync('style.css', 'utf8');
+  d.head.append(styles);
+  d.body.innerHTML = readFileSync('index.html', 'utf8').split('<body>')[1].split('<script')[0];
+  let frame,
+    t = 0,
+    draws = 0;
+  const ctx = new Proxy({
+    globalAlpha: 1,
+    createRadialGradient() {
+      return {
+        addColorStop() {}
+      };
+    }
+  }, {
+    get(obj, k) {
+      return obj[k] ?? ((...args) => {
+        draws++;
+        assert.ok(!args.some(x => typeof x === 'number' && !Number.isFinite(x)), String(k));
+      });
+    }
+  });
+  w.HTMLCanvasElement.prototype.getContext = () => ctx;
+  w.requestAnimationFrame = fn => {
+    frame = fn;
+  };
+  const advance = n => {
+    for (let i = 0; i < n; i++) frame(t += 16.7);
+  };
+  const el = id => d.getElementById(id);
+  const click = act => {
+    const parent = el('overlay').hidden ? el('home').hidden ? el('hud') : el('home') : el('overlay');
+    const button = parent.querySelector('[data-act="' + act + '"]');
+    assert.ok(button, 'button exists ' + act);
+    assert.ok(!button.disabled, 'enabled ' + act);
+    button.click();
+  };
+  const press = (code, type = 'keydown') => w.dispatchEvent(new w.KeyboardEvent(type, {
+    code
+  }));
+  const save = () => JSON.parse(w.localStorage.getItem(SAVE));
+  try {
+    Object.assign(globalThis, {
+      window: w,
+      document: d,
+      requestAnimationFrame: w.requestAnimationFrame
+    });
+    await import('../game.js');
+    assert.ok(el('menu').querySelector('[data-act=continue]').disabled);
+    click('settings');
+    click('close');
+    click('manual');
+    click('close');
+    click('mute');
+    click('new');
+    el('seed').value = 'test';
+    click('start');
+    advance(8);
+    assert.ok(draws > 1000);
+    assert.ok(el('home').hidden);
+    const shortcuts = d.querySelector('#hud .hot');
+    assert.equal(shortcuts.querySelectorAll('button').length, 7);
+    const bar = w.getComputedStyle(shortcuts);
+    assert.equal(bar.display, 'flex');
+    assert.equal(bar.flexDirection, 'row');
+    assert.equal(bar.flexWrap, 'nowrap');
+    assert.equal(bar.bottom, '22px');
+    assert.equal(save().seed, 'test');
+    press('KeyD');
+    advance(20);
+    press('KeyD', 'keyup');
+    press('KeyE');
+    press('Escape');
+    click('save');
+    const paused = save();
+    assert.ok(paused.p.x > 40);
+    assert.equal(paused.metrics.nodes, 1);
+    advance(60);
+    click('save');
+    assert.equal(save().time, paused.time);
+    click('settings');
+    click('close');
+    click('close');
+    click('inventory');
+    click('equip:1');
+    click('craft');
+    click('make:0');
+    click('missions');
+    click('accept:0');
+    click('tech');
+    click('research:0');
+    click('map');
+    assert.ok(el('atlas'));
+    click('build');
+    click('plan:1');
+    el('world').dispatchEvent(new w.PointerEvent('pointerdown', {
+      clientX: w.innerWidth / 2 + 65,
+      clientY: w.innerHeight / 2 + 110,
+      button: 0
+    }));
+    advance(10);
+    press('Escape');
+    click('quit');
+    const saved = save();
+    assert.equal(saved.p.weapon, 1);
+    assert.equal(saved.p.med, 4);
+    assert.deepEqual(saved.tech, [0]);
+    assert.deepEqual(saved.accepted, [0]);
+    assert.equal(saved.base.length, 2);
+    click('continue');
+    advance(2);
+    press('Escape');
+    click('save');
+    assert.equal(save().p.x, saved.p.x);
+    assert.equal(save().base.length, 2);
+    assert.equal(save().metrics.nodes, 1);
+  } finally {
+    await w.happyDOM.abort();
+    w.close();
+  }
+});
+test('portable edition embeds the tested JS and local assets',()=>{
+ const html=readFileSync('NeonGenesis.html','utf8')
+ assert.ok(html.includes('<script>'+readFileSync('game.js','utf8')+'</script>'))
+ for(const name of ['mark.svg','frontier.png','geist.woff2']){
+  assert.ok(html.includes(readFileSync('assets/'+name).toString('base64')))
+ }
+ assert.ok(!html.includes('assets/'))
+})
