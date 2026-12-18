@@ -1,50 +1,53 @@
-# Neon Genesis — The Last Frontier
+# Neon Genesis 2.0 · Release report
 
-**Version 1.0.0 · Project summary · 18 December 2026**
+## What changed
 
-Neon Genesis is a single-player, top-down survival game for desktop browsers. In 2189, a human commander returns to a machine-controlled city to rebuild Haven and restore the communications network.
+The 1.0 campaign, survival mode, world streaming, six regions, technology, settlement grid, raids and story remain playable. Steel Reserve now credits metal actually collected from deposits, wrecks, drops, supply pods and caches. Storage overflow, production and contract rewards do not add credit.
 
-**Play offline** by opening [NeonGenesis.html](NeonGenesis.html). Select **New game**, choose a mode and difficulty, then select **Deploy**. The standalone file includes the artwork, font, game code and audio engine. Use a keyboard and mouse.
+The expansion adds six operators with live customization and 24 active skills, 20 weapon profiles, attachments, ammunition, executions, charged attacks, deployable mines, mastery and equipment wear. The five chassis have different handling, hulls, weapons, fuel and cargo capacities. Four factions simulate territory, production, agreements, research, patrols, merchants and changing prices. Three expeditions add the Leviathan, Architect and Void Reaper. Rail links, procedural terminals, logs, map tracking and reputation connect exploration to the economy.
 
-## What you can play
+Local play now has multiple characters, migration, JSON backups, graphics presets, adjustable render scale, keyboard swaps, accessibility controls and three volume channels. The Canvas renderer retains the cached world floors, adds a salvage atlas, articulated pilots and vehicles, directional shadows, lighting, fog, reflections, impact warnings and boss introductions. Web Audio synthesizes exploration, combat and boss music plus positional explosions and equipment sounds.
 
-- **Campaign.** Salvage supplies, build a powered settlement, research technology, rescue Mira and defeat ARCHON. Repel a raid and transmit the reboot from Haven. You can keep exploring after victory.
-- **Survival.** Stay alive for ten minutes through escalating raids. Respawning restarts the survival timer.
-- **Optional objectives.** Take six contracts, hunt the WARDEN boss, discover hidden caches, reclaim machine territory and earn achievements. Both modes offer Explorer, Commander and Veteran difficulty.
+Duel, Team Deathmatch, Battle Royale and Haven defense run on a shared simulation. The online server owns the match. Practice reuses the rules locally. Guest records, XP, rankings and match history use SQLite. The multiplayer service uses WebSockets with input validation, heartbeats, rate limits, periodic full snapshots, reconnects and a three-second countdown. Campaign equipment is separate from standardized arena loadouts.
 
-## Features
+## Architecture and preservation
 
-| System | What it does |
+The 1.0 workspace and tag remain unchanged. Development started from 5c8d02b on a separate feature branch. Rebuilding the baseline reproduced game.js byte for byte and all 15 baseline tests passed. The original code used one browser save, global commander state and pairwise enemy checks. The expansion retains the existing 60 Hz game and implements the server-authoritative 25 Hz match separately. Canvas stays compatible with the single-file build. Spatial bins cover large battles and the arena uses a precomputed graph around cover.
+
+| Area | Main files |
 | --- | --- |
-| Exploration | Six district types, seeded terrain, day and night, changing weather, radiation hazards, ambushes, supply drops, map fog and waypoints |
-| Combat | Five weapons, dodge, EMP, orbital strikes, shields, critical hits, status effects and two bosses with three phases each |
-| Enemy behavior | Machines patrol, check sight lines, navigate obstacles, retreat, call reinforcements and raid settlements |
-| Settlement | Ten structure types with placement previews, upgrades, repairs and dismantling. Damage to generators can disable defenses |
-| Economy | Six resources, mining, trading, crafting, inventory limits, automatic extraction, turrets and companion drones |
-| Progression | Character levels, equipment upgrades and 24 technologies across six research branches |
-| Interface | Animated title screen, health and resource displays, interactive minimap, mission tracker, field manual, audio controls, high contrast and reduced motion |
-| Saves | One local save slot, manual saves from the pause menu and autosaves every 30 seconds of play |
+| World, progression and combat | src/game.js, world.js, economy.js, combat.js, data.js |
+| Operator, vehicles, factions, trade, encounters | src/operators.js, vehicles.js, frontier.js |
+| Saves, input and panels | src/saves.js, main.js, ui.js, expansion-ui.js, style.css |
+| Graphics and audio | src/render.js, sprites.js, audio.js, assets/ |
+| Match rules and browser networking | src/arena.js, multiplayer.js |
+| Self-hosting | online.js, server/rooms.js, server/profiles.js, server/static.js |
+| Builds | build.js, pack.js, game.js, NeonGenesis.html |
 
-## Bugs and limitations
+## Verified results
 
-**Fixed — shortcut bar obscured the character.** The seven shortcut buttons previously stacked vertically through the center of the screen. Both editions now place them in a single horizontal row at the bottom. An automated test checks the layout rules. Visual confirmation on a range of real screens is still pending.
+All 37 Node tests passed after a clean dependency installation and a rebuild with cached esbuild 0.27.7. The suite runs the full Commander campaign and ten minutes of Explorer Survival on both state versions. It also exercises all six classes and 20 weapon profiles, the five chassis, 600 faction turns, station activation, three boss encounters, save copies, invalid data and transaction replay. Packaged DOM tests run the expanded character menus, export a JSON blob, import it into a fresh slot with a simulated file picker, verify the previous slot stays unchanged and launch all practice modes. Separate WebSocket clients and two isolated copies of the shipped JS play a duel with simulated delayed and dropped updates. Other checks cover readiness, reconnects, invalid inputs, rate limiting, co-op, SQLite reopen and static file serving.
 
-**Open — Steel reserve contract wording.** The contract asks for 60 metal “from the field,” but only metal mined from deposits advances the counter. In a simulation, collecting six metal from enemy loot raised inventory from 40 to 46 while contract progress stayed at zero. To finish the contract, approach glowing deposits and press **E** with space available in storage.
+Tests caught and fixed several issues including duplicated Battle Royale loot, invalid loot drawing coordinates, co-op spawns and movement through cover, repeated tie rounds, negative final health and friendly drones hitting a hijacked machine. Selected campaign and expedition draw calls were replayed through Cairo for visual review. Audio scheduling used a mock context.
 
-**Save precautions.** Starting a new deployment replaces the existing save. Continue using the same browser profile and launch address. Opening the local file and using localhost can produce separate saves. In-flight projectiles, temporary visual effects and camera position reset when loading.
+### Performance
 
-**World and controls.** The map has finite borders. District locations and story landmarks stay fixed across seeds while obstacles, deposits and encounters vary. The underground lab occupies a district on the same map. The game requires a keyboard and mouse.
+Node 24.21.0, Linux x64, Intel Core 3 100U. The seeded test holds the pilot stationary and immune while mixed raid enemies remain active. Each run warms up for 60 steps and measures 360 more at a fixed simulated 60 Hz. Values are elapsed CPU-side simulation time per step from one run.
 
-## Verification
+| Active enemies | Mean ms | 95th percentile ms | Maximum ms |
+| ---: | ---: | ---: | ---: |
+| 100 | 0.546 | 1.139 | 4.120 |
+| 250 | 1.374 | 2.015 | 9.291 |
+| 500 | 3.449 | 4.478 | 6.142 |
 
-**All 15 automated tests passed** in the latest `npm test` run. The suite completed the campaign on Commander and ten minutes of Survival on Explorer. It also checked boss phases, navigation, resource accounting, power loss, save recovery, menus, shortcut layout rules and the standalone package.
+This excludes browser drawing, GPU work, DOM, audio and networking. Displayed FPS and the 60 FPS target remain unverified. Run `npm run bench` to repeat.
 
-The stress test started with 120 enemies and ran 360 simulation steps without rendering. It does not measure displayed frame rate. The development environment lacked a graphical browser and blocked local server sockets. Browser layout, fullscreen, audible playback, persistence across a real browser reload and the 60 FPS target still need verification on a desktop browser.
+## Limitations and next verification
 
-## Project files
+- TCP listen returned EPERM. No browser executable or Playwright installation was available. WebSocket tests use real frames over duplex streams with the HTTP upgrade bypassed. Real browser handshakes, cross-device sessions, fullscreen, displayed layout at the three target sizes, file picker downloads, reload persistence and audible playback are unverified.
+- Run the optional Playwright instructions in README.md, then test a real LAN match with different devices, reconnect during a round, inspect the 1280×720 HUD and check frame pacing under load with F3. Profile and tune before exposing a server publicly.
+- Expeditions share world coordinates and use bounded combat zones. Faction leaders and squads use local rules. Territory battles away from the player are resolved in strategic turns. Vehicles carry metal. Online exchanges cover co-op metal transfers and deposits. The co-op settlement is a wave-defense arena with a core and turrets. The full campaign is single-player.
+- The operator panel has four independent ranked skill paths. Rebinding covers letter controls. Tooltips retain the default letters. Directional sound currently applies to nearby explosions. Settings, progress and guest tokens are specific to the browser origin. A quota failure can prevent saving. Saves omit live projectiles, particles and camera state.
+- Rooms are memory-resident and require one server process. Server persistence covers guests and completed matches. Players use bearer tokens without account recovery. The current release has no public-host load certification, distributed matchmaking or mid-match recovery after a process restart.
 
-The game uses JavaScript, Canvas 2D and Web Audio. The simulation runs at 60 fixed steps per second. The source modules in [src/](src/) handle terrain generation, combat, economy, progression, rendering, input and sound.
-
-- [README.md](README.md) contains controls, launch alternatives, architecture and build instructions.
-- [CHECKLIST.md](CHECKLIST.md) tracks implementation and verification against the original [project brief](prompt.md).
-- [tests/](tests/) contains the campaign, systems and interface tests.
+Launch instructions are in [README.md](README.md). The requirement ledger records the distinction between implementation, automated verification and blocked browser checks.

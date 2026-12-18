@@ -1,15 +1,26 @@
 import { sites, regions, colors, enemies, buildings } from './data.js';
 import { snap, dist, clamp, region, random, key, EDGE } from './world.js';
-import {markers,houses,zones} from './frontier.js'
-import {sprites} from './sprites.js'
-import {mount,paints} from './vehicles.js'
+import { markers, houses, zones } from './frontier.js';
+import { sprites } from './sprites.js';
+import { mount, paints } from './vehicles.js';
 const TAU = 2 * Math.PI,
   C = '#36faff',
   P = '#ff386e',
   G = '#ffd15f',
   ink = '#06101e';
-let c,time,quality=1
-const art=sprites({rect,ring,plate,path,glow,local,text,ink})
+let c,
+  time,
+  quality = 1;
+const art = sprites({
+  rect,
+  ring,
+  plate,
+  path,
+  glow,
+  local,
+  text,
+  ink
+});
 function rect(x, y, w, h, f) {
   c.fillStyle = f;
   c.fillRect(x, y, w, h);
@@ -64,7 +75,7 @@ function surface(w, h = w) {
 }
 const lights = new Map();
 function glow(x, y, r, color, brightness = .6) {
-  if(quality===0&&r<80)return
+  if (quality === 0 && r < 80) return;
   let light = lights.get(color);
   if (!light) {
     light = surface(128);
@@ -314,11 +325,31 @@ function building(o) {
   if (o.level > 1) text('★'.repeat(o.level), 0, -42, G);
   if (!o.powered) text('OFFLINE', 0, -47, '#ff875e');
 }
+let resourceAtlas;
 function node(o) {
+  // Cache the six static salvage glyphs at 2x. Draw the rotating halo separately.
+  if(!resourceAtlas){
+    resourceAtlas=surface(768,128);
+    const prev=c;
+    c=resourceAtlas.getContext('2d');
+    for(let type=0;type<6;type++){
+      local(type*128+64,64);
+      c.scale(2,2);
+      glyph({type});
+      c.restore();
+    }
+    c=prev;
+  }
   const col = colors[o.type];
   glow(0, 3, 49, col, .28);
   ring(0, 3, 18, '#061526', col + '99');
   ring(0, 3, 22, null, col, 1.4, time, time + 3);
+  c.drawImage(resourceAtlas,o.type*128,0,128,128,-32,-32,64,64);
+  const y = -32 + Math.sin(time * 3 + o.x) * 3;
+  path([-5, y - 4, 0, y, 5, y - 4], null, col, 2);
+}
+function glyph(o){
+  const col=colors[o.type];
   if (o.type === 2 || o.type === 5) {
     for (let i = -1; i <= 1; i++) {
       local(i * 8, 1, i * .4);
@@ -335,8 +366,6 @@ function node(o) {
       rect(3, -6, 5, 6, col);
     } else text(['', 'ϟ', '', '+', 'F'][o.type], 0, -2, col, 12);
   }
-  const y = -32 + Math.sin(time * 3 + o.x) * 3;
-  path([-5, y - 4, 0, y, 5, y - 4], null, col, 2);
 }
 function character(p) {
   local(p.x, p.y, p.angle);
@@ -365,17 +394,21 @@ function character(p) {
 }
 function enemy(e) {
   const t = e.type,
-    col = e.hacked>0?'#67ff8d':houses[e.faction]?.[2]||enemies[t][8],
+    col = e.hacked > 0 ? '#67ff8d' : houses[e.faction]?.[2] || enemies[t][8],
     r = e.r,
     a = e.angle || 0;
-  if(e.warn){
-   const {x,y}=e.warn,r=t===7?110:t===8?98:88
-   path([e.x,e.y,x,y],null,col+'bb',2)
-   ring(x,y,r,col+'33',col,2)
-   ring(x,y,r*clamp(e.special/1.15,0,1),null,'#ffeded',3)
+  if (e.warn) {
+    const {
+        x,
+        y
+      } = e.warn,
+      r = t === 7 ? 110 : t === 8 ? 98 : 88;
+    path([e.x, e.y, x, y], null, col + 'bb', 2);
+    ring(x, y, r, col + '33', col, 2);
+    ring(x, y, r * clamp(e.special / 1.15, 0, 1), null, '#ffeded', 3);
   }
   local(e.x, e.y, a);
-  if(e.veiled)c.globalAlpha=.2
+  if (e.veiled) c.globalAlpha = .2;
   if (t === 4 && e.state === 'patrol') c.globalAlpha = .37;
   if (t === 2 && e.state !== 'patrol' && e.cd < .8) path([0, 0, 475, 0], null, '#fa59ff99', 1.6);
   c.scale(r / 18, r / 18);
@@ -397,17 +430,17 @@ function enemy(e) {
       rect(-10, j * 14 - 2, 18, 4, col);
       plate(14, j * 10, 20, 6, 1, '#8b6771', ink);
     }
-    if(t===7)for(let d of [-1,1]){
-      plate(0,d*21,42,10,2,ink,col)
-      for(let j=-18;j<=18;j+=6)rect(j,d*21-4,3,8,'#718394')
+    if (t === 7) for (let d of [-1, 1]) {
+      plate(0, d * 21, 42, 10, 2, ink, col);
+      for (let j = -18; j <= 18; j += 6) rect(j, d * 21 - 4, 3, 8, '#718394');
     }
-    if(t===8)for(let j=0;j<4;j++){
-     local(0,0,time+j*Math.PI/2)
-     path([18,0,29,-7,36,0,29,7],ink,col,1.5)
-     c.restore()
+    if (t === 8) for (let j = 0; j < 4; j++) {
+      local(0, 0, time + j * Math.PI / 2);
+      path([18, 0, 29, -7, 36, 0, 29, 7], ink, col, 1.5);
+      c.restore();
     }
-    if(t===9)for(const d of [-1,1])path([-12,10*d,-32,26*d,18,21*d,35,11*d,-9,14*d],ink,col)
-    if (t >= 5&&t<7) {
+    if (t === 9) for (const d of [-1, 1]) path([-12, 10 * d, -32, 26 * d, 18, 21 * d, 35, 11 * d, -9, 14 * d], ink, col);
+    if (t >= 5 && t < 7) {
       for (let j = 0; j < 6; j++) {
         local(0, 0, j * TAU / 6 - time * .5);
         path([-5, -21, 2, -28, 6, -20], col, ink);
@@ -474,19 +507,19 @@ export function drawMap(canvas, g, full = false) {
     if (o.kind === 'node') ring(o.x, o.y, 13, colors[o.type]);
   }
   const m = full ? 85 : 22;
-  if(s.v2){
-   for(const t of markers(s.v2)){
-    if(!full&&dist(t,p)>1150)continue
-    const hue=t.kind==='station'?'#7bffba':t.kind==='gate'?'#ff924b':houses[t.owner]?.[2]||'#fff6a2'
-    if(t.kind==='town'){
-     ring(t.x,t.y,435+t.buildings*75,hue+'24',hue+'88',7)
-     if(full)text(t.name,t.x,t.y-214,hue,124)
+  if (s.v2) {
+    for (const t of markers(s.v2)) {
+      if (!full && dist(t, p) > 1150) continue;
+      const hue = t.kind === 'station' ? '#7bffba' : t.kind === 'gate' ? '#ff924b' : houses[t.owner]?.[2] || '#fff6a2';
+      if (t.kind === 'town') {
+        ring(t.x, t.y, 435 + t.buildings * 75, hue + '24', hue + '88', 7);
+        if (full) text(t.name, t.x, t.y - 214, hue, 124);
+      }
+      if (full && t.kind === 'gate') text(t.name, t.x, t.y + 230, hue, 173);
+      const r = t.kind === 'echo' || t.kind === 'station' ? m * .55 : m;
+      rect(t.x - r, t.y - r, 2 * r, 2 * r, hue);
     }
-    if(full&&t.kind==='gate')text(t.name,t.x,t.y+230,hue,173)
-    const r=t.kind==='echo'||t.kind==='station'?m*.55:m
-    rect(t.x-r,t.y-r,2*r,2*r,hue)
-   }
-   for(const f of s.v2.fleet)ring(f.x,f.y,m,null,paints[f.paint],m*.5)
+    for (const f of s.v2.fleet) ring(f.x, f.y, m, null, paints[f.paint], m * .5);
   }
   for (const b of s.base) {
     rect(b.x - m, b.y - m, m * 2, m * 2, C);
@@ -519,12 +552,12 @@ export class Renderer {
   resize() {
     this.w = window.innerWidth;
     this.h = window.innerHeight;
-    this.dpr = Math.min([1,1.6,2][this.quality??1], window.devicePixelRatio || 1)*(this.scale||100)/100;
+    this.dpr = Math.min([1, 1.6, 2][this.quality ?? 1], window.devicePixelRatio || 1) * (this.scale || 100) / 100;
     this.canvas.width = this.w * this.dpr;
     this.canvas.height = this.h * this.dpr;
   }
   get z() {
-    return Math.max(this.w / 2750, this.h / 2250, (this.currentZoom||this.zoom) * clamp(Math.min(this.w / 1250, this.h / 760), .64, 1.35));
+    return Math.max(this.w / 2750, this.h / 2250, (this.currentZoom || this.zoom) * clamp(Math.min(this.w / 1250, this.h / 760), .64, 1.35));
   }
   point(mouse) {
     return {
@@ -533,10 +566,10 @@ export class Renderer {
     };
   }
   draw(g, mouse, build, settings, dt) {
-    quality=settings.quality??1
-    const intro=g.intro?.until-g.s.time
-    const zoom=this.zoom*(intro>0&&settings.motion?1+.19*Math.sin(intro/2.6*Math.PI):1)
-    this.currentZoom=(this.currentZoom||this.zoom)+(zoom-(this.currentZoom||this.zoom))*(settings.motion?Math.min(1,dt*10):1)
+    quality = settings.quality ?? 1;
+    const intro = g.intro?.until - g.s.time;
+    const zoom = this.zoom * (intro > 0 && settings.motion ? 1 + .19 * Math.sin(intro / 2.6 * Math.PI) : 1);
+    this.currentZoom = (this.currentZoom || this.zoom) + (zoom - (this.currentZoom || this.zoom)) * (settings.motion ? Math.min(1, dt * 10) : 1);
     const {
         s,
         world
@@ -569,15 +602,16 @@ export class Renderer {
       chunk.canvas ??= floor(chunk);
       c.drawImage(chunk.canvas, x, y, 512.5, 512.5);
     }
-    if(s.v2?.route){
-      const o=s.v2.gates[s.v2.route.id],hue=['#ff873d','#ab75ff','#ff255d'][o.id]
-      rect(o.x-412,o.y-412,824,824,'#010921b8')
-      for(let k=-4;k<=4;k++){
-        rect(o.x-340,o.y+k*69,680,2,hue+'28')
-        rect(o.x+k*69,o.y-340,2,680,hue+'28')
+    if (s.v2?.route) {
+      const o = s.v2.gates[s.v2.route.id],
+        hue = ['#ff873d', '#ab75ff', '#ff255d'][o.id];
+      rect(o.x - 412, o.y - 412, 824, 824, '#010921b8');
+      for (let k = -4; k <= 4; k++) {
+        rect(o.x - 340, o.y + k * 69, 680, 2, hue + '28');
+        rect(o.x + k * 69, o.y - 340, 2, 680, hue + '28');
       }
-      text(zones[o.id][1].toUpperCase(),o.x,o.y-306,hue+'ab',24)
-      ring(o.x,o.y,310,null,hue+'44',4)
+      text(zones[o.id][1].toUpperCase(), o.x, o.y - 306, hue + 'ab', 24);
+      ring(o.x, o.y, 310, null, hue + '44', 4);
     }
     const shadow = Math.cos(g.hour / 24 * TAU) * 18;
     for (const o of world.near) if (o.solid && visible(o) && g.visible(o)) plate(o.x + shadow, o.y + 16, 66, 68, 9, '#01051984');
@@ -593,13 +627,13 @@ export class Renderer {
       }
       c.restore();
     }
-    art.scene(c,s,visible)
-    if(quality&&(s.weather===1||s.weather===3))for(const o of [...s.base,...world.near]){
-      if(!visible(o,160)||o.solid||!g.visible(o))continue
-      const col=o.kind==='node'?colors[o.type]:C
-      for(let i=0;i<(quality===2?18:9);i++){
-        const dx=Math.sin(time+i*12.54+o.x)*7
-        rect(o.x-14+dx,o.y+29+i*4,30+dx,2,col+'42')
+    art.scene(c, s, visible);
+    if (quality && (s.weather === 1 || s.weather === 3)) for (const o of [...s.base, ...world.near]) {
+      if (!visible(o, 160) || o.solid || !g.visible(o)) continue;
+      const col = o.kind === 'node' ? colors[o.type] : C;
+      for (let i = 0; i < (quality === 2 ? 18 : 9); i++) {
+        const dx = Math.sin(time + i * 12.54 + o.x) * 7;
+        rect(o.x - 14 + dx, o.y + 29 + i * 4, 30 + dx, 2, col + '42');
       }
     }
     for (const o of sites.concat(s.event || [], s.relays)) if (visible(o) && g.activeSite(o)) {
@@ -632,23 +666,28 @@ export class Renderer {
       c.restore();
     }
     ring(p.x, p.y + 7, 21, '#0009219b');
-    if(mount(s))art.vehicle(c,mount(s),s,true)
-    else if(g.fade){
-      const t=g.fade
-      local(p.x,p.y+12*t,1.4*t)
-      c.scale(1+t*.24,1-t*.45)
-      c.globalAlpha=1-t
-      art.pilot(c,{...s,p:{...p,x:0,y:0}})
-      c.restore()
-      for(let i=0;i<34;i++){
-       const x=p.x+Math.cos(i*2.5)*(13+i*t),y=p.y+Math.sin(i*2.5)*18-t*t*(13+i*2)
-       rect(x,y,3,6*(1-t),i%2?P:C)
+    if (mount(s)) art.vehicle(c, mount(s), s, true);else if (g.fade) {
+      const t = g.fade;
+      local(p.x, p.y + 12 * t, 1.4 * t);
+      c.scale(1 + t * .24, 1 - t * .45);
+      c.globalAlpha = 1 - t;
+      art.pilot(c, {
+        ...s,
+        p: {
+          ...p,
+          x: 0,
+          y: 0
+        }
+      });
+      c.restore();
+      for (let i = 0; i < 34; i++) {
+        const x = p.x + Math.cos(i * 2.5) * (13 + i * t),
+          y = p.y + Math.sin(i * 2.5) * 18 - t * t * (13 + i * 2);
+        rect(x, y, 3, 6 * (1 - t), i % 2 ? P : C);
       }
-      ring(p.x,p.y,26+t*39,null,P,2*(1-t)+.1)
-    }
-    else if(s.v2)art.pilot(c,s)
-    else character(p);
-    const dark = (s.v2?.route?.id===1||region(p.x,p.y)===3) ? .86 : clamp((Math.cos(g.hour / 24 * TAU) + .44) * 1.05, 0, 1);
+      ring(p.x, p.y, 26 + t * 39, null, P, 2 * (1 - t) + .1);
+    } else if (s.v2) art.pilot(c, s);else character(p);
+    const dark = s.v2?.route?.id === 1 || region(p.x, p.y) === 3 ? .86 : clamp((Math.cos(g.hour / 24 * TAU) + .44) * 1.05, 0, 1);
     if (dark > 0) {
       c.globalAlpha = dark;
       rect(this.x - w / z, this.y - h / z, w * 2 / z, h * 2 / z, '#03032370');
@@ -671,9 +710,9 @@ export class Renderer {
         ring(f.x, f.y, f.size * (1 - a), null, f.color, 4);
         glow(f.x, f.y, f.size, f.color);
       }
-      if (f.kind === 'spark'){
-        if(quality)path([f.x,f.y,f.x-f.vx*.05,f.y-f.vy*.05],null,f.color,f.size*.61)
-        rect(f.x,f.y,f.size,f.size,f.color)
+      if (f.kind === 'spark') {
+        if (quality) path([f.x, f.y, f.x - f.vx * .05, f.y - f.vy * .05], null, f.color, f.size * .61);
+        rect(f.x, f.y, f.size, f.size, f.color);
       }
       if (f.kind === 'beam') rect(f.x - f.size / 2, f.y - 1600, f.size, 1600, f.color);
       if (f.kind === 'slash') ring(f.x, f.y, f.size * .85, null, C, 6, f.text - 1.42, f.text + 1.42);
@@ -732,7 +771,7 @@ export class Renderer {
     if (settings.motion && s.weather && s.weather !== 2 && region(p.x, p.y) !== 3) {
       c.globalAlpha = this.weather;
       c.beginPath();
-      for (let i = 0; i < [60,165,280][quality]; i++) {
+      for (let i = 0; i < [60, 165, 280][quality]; i++) {
         const y = (i * 103 + time * 710) % (h + 35) - 20,
           x = (i * 457 - y * .25 + w) % w;
         c.moveTo(x, y);
@@ -743,13 +782,13 @@ export class Renderer {
       c.stroke();
       c.globalAlpha = 1;
     }
-    if(intro>0){
-      const k=clamp(Math.min(2.6-intro,intro)*3,0,1)
-      c.globalAlpha=k
-      plate(w*.5,h*.27,w*.34,57,12,'#031025ef',g.intro.color)
-      text('H O S T I L E   S I G N A L',w*.5,h*.27-12,'#ddf5ff',11)
-      text(g.intro.name,w*.5,h*.27+9,g.intro.color,23)
-      c.globalAlpha=1
+    if (intro > 0) {
+      const k = clamp(Math.min(2.6 - intro, intro) * 3, 0, 1);
+      c.globalAlpha = k;
+      plate(w * .5, h * .27, w * .34, 57, 12, '#031025ef', g.intro.color);
+      text('H O S T I L E   S I G N A L', w * .5, h * .27 - 12, '#ddf5ff', 11);
+      text(g.intro.name, w * .5, h * .27 + 9, g.intro.color, 23);
+      c.globalAlpha = 1;
     }
     if (build == null) {
       local(mouse.x, mouse.y);
@@ -767,61 +806,123 @@ export class Renderer {
 
 // Render snapshots in a common world coordinate system. The local avatar
 // follows predicted input while remote bodies blend across a single host tick.
-const tiles=new Map()
-export function drawArena(view,s,previous,predicted,focus,walls,mouse,alpha){
- const {w,h,dpr}=view,scale=Math.max(.68,Math.min(w/1370,h/900))
- const cx=clamp(focus.x,-Math.max(0,810-w/(2*scale)),Math.max(0,810-w/(2*scale)))
- const cy=clamp(focus.y,-Math.max(0,570-h/(2*scale)),Math.max(0,570-h/(2*scale)))
- const aim=Math.atan2(mouse.y-h/2+(cy-predicted.y)*scale,mouse.x-w/2+(cx-predicted.x)*scale)
- const accent=[C,G,'#b478ff'][s.map]
- c=view.canvas.getContext('2d');time=s.tick/25
- c.setTransform(dpr,0,0,dpr,0,0)
- rect(0,0,w,h,'#030815')
- local(w/2,h/2);c.scale(scale,scale);c.translate(-cx,-cy)
- for(let j=-2;j<=1;j++)for(let i=-2;i<=1;i++){
-  const k=i*10+j
-  if(!tiles.has(k))tiles.set(k,floor({cx:i,cy:j,seed:hashArena(i,j)}))
-  c.drawImage(tiles.get(k),i*512-32,j*512-32,512.4,512.4)
- }
- plate(0,0,1600,1110,15,'#05112945',accent,4)
- for(const x of [-1,1])for(const y of [-1,1]){
-  glow(x*755,y*490,228,accent,.29)
-  for(let n=0;n<5;n++)rect(x*(700+n*13),y*510,7,16,accent)
- }
- for(const b of walls){
-  plate(b.x,b.y+7,b.w+4,b.h+8,9,ink)
-  plate(b.x,b.y,b.w,b.h,8,'#254057',accent,2)
-  plate(b.x,b.y,b.w-13,b.h-13,4,'#10182a','#547285')
-  local(b.x,b.y,b.w>b.h?0:Math.PI/2)
-  for(let j=-48;j<=48;j+=12)path([j-6,8,j+4,-8],null,accent+'88',4)
-  c.restore()
- }
- if(s.mode==='royale'){
-  ring(0,0,s.zone,null,C,4)
-  if(Math.hypot(focus.x,focus.y)>s.zone)rect(-860,-600,1720,1200,'#ff183637')
-  for(const x of [-380,380]){ring(x,0,70,'#caff4138','#eaff43');text('☢',x,0,G,32)}
-  for(const q of s.loot){local(q.x,q.y);node({...q,type:q.boost?2:4});c.restore()}
- }
- if(s.mode==='coop'){
-  local(0,0);building({type:0,powered:true});c.restore()
-  for(const t of s.towers){local(t.x,t.y);building({type:5,powered:true});c.restore()}
-  for(const f of s.foes)enemy({...f,type:f.boss?5:0,r:f.boss?37:17,angle:Math.atan2(-f.y,-f.x)})
- }
- for(const p of s.players){
-  let a={...p,walk:time*9,weapon:0}
-  const old=previous?.players.find(q=>q.id===p.id)
-  if(p.id===predicted.id)Object.assign(a,{x:predicted.x,y:predicted.y,angle:aim})
-  else if(old&&dist(old,p)<100){a.x=old.x+(p.x-old.x)*alpha;a.y=old.y+(p.y-old.y)*alpha}
-  const col=p.team===predicted.team?C:P
-  if(p.hp<=0){if(s.mode==='coop'&&!p.left)text('✚ '+p.name,p.x,p.y,G,16);continue}
-  ring(a.x,a.y,25,'#0006158a',col,2)
-  character(a)
-  rect(a.x-25,a.y-35,50,4,ink);rect(a.x-25,a.y-35,50*p.hp/150,4,col)
-  text((p.id===predicted.id?'▸ ':'')+p.name,a.x,a.y-47,col,15)
- }
- for(const b of s.shots){const col=b.team===predicted.team?C:P;ring(b.x,b.y,5,'#fff',col,2);glow(b.x,b.y,19,col)}
- c.restore()
- ring(mouse.x,mouse.y,10,null,'#fff',1.5);ring(mouse.x,mouse.y,2,C)
- return aim
+const tiles = new Map();
+export function drawArena(view, s, previous, predicted, focus, walls, mouse, alpha) {
+  const {
+      w,
+      h,
+      dpr
+    } = view,
+    scale = Math.max(.68, Math.min(w / 1370, h / 900));
+  const cx = clamp(focus.x, -Math.max(0, 810 - w / (2 * scale)), Math.max(0, 810 - w / (2 * scale)));
+  const cy = clamp(focus.y, -Math.max(0, 570 - h / (2 * scale)), Math.max(0, 570 - h / (2 * scale)));
+  const aim = Math.atan2(mouse.y - h / 2 + (cy - predicted.y) * scale, mouse.x - w / 2 + (cx - predicted.x) * scale);
+  quality = view.quality ?? 1;
+  const accent = [C, G, '#b478ff'][s.map];
+  c = view.canvas.getContext('2d');
+  time = s.tick / 25;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  rect(0, 0, w, h, '#030815');
+  local(w / 2, h / 2);
+  c.scale(scale, scale);
+  c.translate(-cx, -cy);
+  for (let j = -2; j <= 1; j++) for (let i = -2; i <= 1; i++) {
+    const k = i * 10 + j;
+    if (!tiles.has(k)) tiles.set(k, floor({
+      cx: i,
+      cy: j,
+      seed: hashArena(i, j)
+    }));
+    c.drawImage(tiles.get(k), i * 512 - 32, j * 512 - 32, 512.4, 512.4);
+  }
+  plate(0, 0, 1600, 1110, 15, '#05112945', accent, 4);
+  for (const x of [-1, 1]) for (const y of [-1, 1]) {
+    glow(x * 755, y * 490, 228, accent, .29);
+    for (let n = 0; n < 5; n++) rect(x * (700 + n * 13), y * 510, 7, 16, accent);
+  }
+  for (const b of walls) {
+    plate(b.x, b.y + 7, b.w + 4, b.h + 8, 9, ink);
+    plate(b.x, b.y, b.w, b.h, 8, '#254057', accent, 2);
+    plate(b.x, b.y, b.w - 13, b.h - 13, 4, '#10182a', '#547285');
+    local(b.x, b.y, b.w > b.h ? 0 : Math.PI / 2);
+    for (let j = -48; j <= 48; j += 12) path([j - 6, 8, j + 4, -8], null, accent + '88', 4);
+    c.restore();
+  }
+  if (s.mode === 'royale') {
+    ring(0, 0, s.zone, null, C, 4);
+    if (Math.hypot(focus.x, focus.y) > s.zone) rect(-860, -600, 1720, 1200, '#ff183637');
+    for (const x of [-380, 380]) {
+      ring(x, 0, 70, '#caff4138', '#eaff43');
+      text('☢', x, 0, G, 32);
+    }
+    for (const q of s.loot) {
+      local(q.x, q.y);
+      node({
+        ...q,
+        type: q.boost ? 2 : 4
+      });
+      c.restore();
+    }
+  }
+  if (s.mode === 'coop') {
+    local(0, 0);
+    building({
+      type: 0,
+      powered: true
+    });
+    c.restore();
+    for (const t of s.towers) {
+      local(t.x, t.y);
+      building({
+        type: 5,
+        powered: true,
+        angle: t.angle
+      });
+      c.restore();
+    }
+    for (const f of s.foes) enemy({
+      ...f,
+      type: f.boss ? 5 : 0,
+      r: f.boss ? 37 : 17,
+      angle: Math.atan2(-f.y, -f.x)
+    });
+  }
+  for (const p of s.players) {
+    let a = {
+      ...p,
+      walk: time * 9,
+      weapon: 0
+    };
+    const old = previous?.players.find(q => q.id === p.id);
+    if (p.id === predicted.id) Object.assign(a, {
+      x: predicted.x,
+      y: predicted.y,
+      angle: aim
+    });else if (old && dist(old, p) < 100) {
+      a.x = old.x + (p.x - old.x) * alpha;
+      a.y = old.y + (p.y - old.y) * alpha;
+    }
+    const col = p.team === predicted.team ? C : P;
+    if (p.hp <= 0) {
+      if (s.mode === 'coop' && !p.left) text('✚ ' + p.name, p.x, p.y, G, 16);
+      continue;
+    }
+    ring(a.x, a.y, 25, '#0006158a', col, 2);
+    character(a);
+    rect(a.x - 25, a.y - 35, 50, 4, ink);
+    rect(a.x - 25, a.y - 35, 50 * p.hp / 150, 4, col);
+    text((p.id === predicted.id ? '▸ ' : '') + p.name, a.x, a.y - 47, col, 15);
+  }
+  for (const b of s.shots) {
+    const col = b.team === predicted.team ? C : P;
+    ring(b.x, b.y, 5, '#fff', col, 2);
+    glow(b.x, b.y, 19, col);
+  }
+  c.restore();
+  ring(mouse.x, mouse.y, 10, null, '#fff', 1.5);
+  ring(mouse.x, mouse.y, 2, C);
+  return aim;
 }
-function hashArena(i,j){return 8921+i*512+j*7427}
+function hashArena(i, j) {
+  return 8921 + i * 512 + j * 7427;
+}

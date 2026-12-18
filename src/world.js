@@ -37,8 +37,8 @@ export class World {
     for (const b of this.s.base) this.blocks.set(key(b.x, b.y), b);
   }
   generate(cx, cy) {
-    const v=this.s.v2
-    const protectedSites=v?[...v.towns,...v.stations,...v.caches]:[]
+    const v = this.s.v2;
+    const protectedSites = v ? [...v.towns, ...v.stations, ...v.caches] : [];
     const seed = hash(this.s.seed + ':' + key(cx, cy)),
       rand = random(seed),
       objects = [],
@@ -59,16 +59,20 @@ export class World {
       };
       if (Math.abs(x) >= EDGE || Math.abs(y) >= EDGE) continue;
       if (sites.some((s, k) => dist(s, obj) < [328, 110, 176, 356, 310, 100, 100][k])) continue;
-      if(v){
-       const gate=v.gates.find(o=>Math.abs(o.x-x)<=384&&Math.abs(o.y-y)<=384)
-       if(gate){
-        const dx=Math.abs(gate.x-x)/64,dy=Math.abs(gate.y-y)/64
-        const wall=gate.id===0?dy===2&&dx>2:gate.id===1?dx===2&&dy===2:dx===3&&dy>1&&dy<5
-        if(wall||Math.max(dx,dy)===6&&Math.min(dx,dy)>1)
-          objects.push({...obj,kind:wall?'wreck':'tower',solid:true})
-        continue
-       }
-       if(protectedSites.some(o=>dist(obj,o)<90))continue
+      if (v) {
+        const gate = v.gates.find(o => Math.abs(o.x - x) <= 384 && Math.abs(o.y - y) <= 384);
+        if (gate) {
+          const dx = Math.abs(gate.x - x) / 64,
+            dy = Math.abs(gate.y - y) / 64;
+          const wall = gate.id === 0 ? dy === 2 && dx > 2 : gate.id === 1 ? dx === 2 && dy === 2 : dx === 3 && dy > 1 && dy < 5;
+          if (wall || Math.max(dx, dy) === 6 && Math.min(dx, dy) > 1) objects.push({
+            ...obj,
+            kind: wall ? 'wreck' : 'tower',
+            solid: true
+          });
+          continue;
+        }
+        if (protectedSites.some(o => dist(obj, o) < 90)) continue;
       }
       // The arterial streets stay clear across district boundaries.
       if (i !== 0 && j !== 0 && i !== 7 && j !== 7 && roll < (r === 4 ? .31 : .22)) {

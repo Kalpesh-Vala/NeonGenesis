@@ -2,9 +2,9 @@ import { World, region, key, dist, random, hash } from './world.js';
 import { regions, quests, story, sites, buildings } from './data.js';
 import { economy, structure } from './economy.js';
 import { combat } from './combat.js';
-import {initialize,markers,encounter,frontierStep} from './frontier.js'
+import { initialize, markers, encounter, frontierStep } from './frontier.js';
 export const SAVE = 'neon.2189.v2';
-export const legacy='neon.2189.v1';
+export const legacy = 'neon.2189.v1';
 export function initial(seed, difficulty = 1, mode = 'campaign') {
   return {
     version: 1,
@@ -76,10 +76,10 @@ export function initial(seed, difficulty = 1, mode = 'campaign') {
     relays: []
   };
 }
-export function readSave(storage,key=SAVE) {
+export function readSave(storage, key = SAVE) {
   try {
     const s = JSON.parse(storage.getItem(key));
-    if (!s || ![1,2].includes(s.version) || typeof s.seed !== 'string' || s.seed.length > 40 || !['campaign', 'survival'].includes(s.mode) || ![0, 1, 2].includes(s.difficulty)) return null;
+    if (!s || ![1, 2].includes(s.version) || typeof s.seed !== 'string' || s.seed.length > 40 || !['campaign', 'survival'].includes(s.mode) || ![0, 1, 2].includes(s.difficulty)) return null;
     if (s.time < 0 || s.p?.level < 1 || s.p?.level > 10000 || s.p?.xp < 0 || s.p?.xp > 1e7 || !Number.isFinite(s.time) || !Number.isSafeInteger(s.tick)) return null;
     if (!Number.isInteger(s.weather) || s.weather < 0 || s.weather > 3) return null;
     if (s.event && (!Number.isFinite(s.event.end + s.event.x + s.event.y) || s.event.kind !== 'drop')) return null;
@@ -87,7 +87,7 @@ export function readSave(storage,key=SAVE) {
     const template = initial('x');
     for (const [k, v] of Object.entries(template)) if (v !== null && (typeof v === 'number' && !Number.isFinite(s[k]) || !Object.hasOwn(s, k) || s[k] === null || typeof s[k] !== typeof v || Array.isArray(s[k]) !== Array.isArray(v))) return null;
     for (const obj of ['p', 'metrics']) for (const [k, v] of Object.entries(template[obj])) if (typeof v === 'number' && !Number.isFinite(s[obj][k])) return null;
-    if (!Number.isInteger(s.stage) || !story[s.stage] || !Array.isArray(s.p.weapons) || !s.p.weapons.includes(s.p.weapon) || s.p.weapons.some(i => !Number.isInteger(i) || i < 0 || i > (s.version===1?4:19)) || s.stock.length !== 6 || s.stock.some(n => !Number.isSafeInteger(n) || n < 0)) return null;
+    if (!Number.isInteger(s.stage) || !story[s.stage] || !Array.isArray(s.p.weapons) || !s.p.weapons.includes(s.p.weapon) || s.p.weapons.some(i => !Number.isInteger(i) || i < 0 || i > (s.version === 1 ? 4 : 19)) || s.stock.length !== 6 || s.stock.some(n => !Number.isSafeInteger(n) || n < 0)) return null;
     if (s.base.length > 100 || s.bots.length > 800 || s.tech.some(i => !Number.isInteger(i) || i < 0 || i >= 24) || s.accepted.some(i => !quests[i])) return null;
     for (const o of [s.p, ...s.base, ...s.bots, ...s.loot, ...s.relays]) if (!Number.isFinite(o.x + o.y) || Math.max(Math.abs(o.x), Math.abs(o.y)) > 5200) return null;
     if (s.bots.some(e => e.path && (!Array.isArray(e.path) || e.path.some(pt => !Number.isFinite(pt.x + pt.y)))) || s.loot.some(o => !Array.isArray(o.items) || o.items.length !== 6 || o.items.some(n => !Number.isSafeInteger(n) || n < 0))) return null;
@@ -102,7 +102,7 @@ export function readSave(storage,key=SAVE) {
 export class Game {
   constructor(s, events = {}) {
     this.s = s;
-    initialize(s)
+    initialize(s);
     this.world = new World(s);
     this.events = events;
     this.notify = events.notify || (() => {});
@@ -138,7 +138,7 @@ export class Game {
       });
     }
   }
-  save(storage,key=SAVE) {
+  save(storage, key = SAVE) {
     try {
       storage.setItem(key, JSON.stringify(this.s));
       return true;
@@ -184,7 +184,7 @@ export class Game {
         this.xp(26);
       }
     }
-    const range = this.has(20) ? 6 : s.v2?.look.cls===3 ? 5 : 3;
+    const range = this.has(20) ? 6 : s.v2?.look.cls === 3 ? 5 : 3;
     for (let j = -range; j <= range; j++) for (let i = -range; i <= range; i++) if (i * i + j * j <= range * range) s.seen[key(Math.round(p.x / 192) + i, Math.round(p.y / 192) + j)] = 1;
     for (const site of sites) if (dist(p, site) < (this.has(20) ? 660 : 300) && !s.found[site.name]) {
       s.found[site.name] = true;
@@ -221,7 +221,7 @@ export class Game {
     for (const b of s.base) test(b);
     for (const site of sites) if (this.activeSite(site)) test(site);
     for (const relay of s.relays) test(relay);
-    for(const o of markers(s.v2))test(o)
+    for (const o of markers(s.v2)) test(o);
     if (s.event && s.event.kind === 'drop') test(s.event);
     return closest;
   }
@@ -234,8 +234,8 @@ export class Game {
       this.notify('Move closer to a deposit, signal or structure');
       return;
     }
-    if(o.kind==='town'||o.type==='trade'||o.type==='rescue')this.sound('talk')
-    if (s.v2&&encounter(this,o))return
+    if (o.kind === 'town' || o.type === 'trade' || o.type === 'rescue') this.sound('talk');
+    if (s.v2 && encounter(this, o)) return;
     if (o.kind === 'building') {
       if (!o.type && s.stage === 6) {
         if (s.raid) {
@@ -343,9 +343,12 @@ export class Game {
       s
     } = this;
     if (s.mark) return s.mark;
-    if(s.v2?.route){
-     const {keys,id}=s.v2.route
-     return keys[0]||s.bots.find(e=>e.type===7+id)
+    if (s.v2?.route) {
+      const {
+        keys,
+        id
+      } = s.v2.route;
+      return keys[0] || s.bots.find(e => e.type === 7 + id);
     }
     if (s.raid) {
       const hostiles = s.bots.filter(e => e.raid);
@@ -389,8 +392,12 @@ export class Game {
       dodge: 0
     });
     s.stock = s.stock.map(n => n - Math.floor(n * .15));
-    if(s.v2){s.v2.ride=-1;s.v2.buff={};s.v2.charge=0}
-    this.fade=0
+    if (s.v2) {
+      s.v2.ride = -1;
+      s.v2.buff = {};
+      s.v2.charge = 0;
+    }
+    this.fade = 0;
     s.survivalStart = s.time;
     this.dead = false;
     this.shots.length = 0;
@@ -411,9 +418,12 @@ export class Game {
     for (let i = 0; i < Math.min(14, 4 + s.raids + s.difficulty); i++) {
       const point = this.free(start, 100);
       this.spawn(i === 0 ? 1 : i % 3 ? 0 : 3, point.x, point.y, {
-        raid:true,
-        ...(s.v2?{squad:'raid-'+s.raids+'-'+Math.floor(i/3),wing:i%3-1}:{}),
-        alert:60
+        raid: true,
+        ...(s.v2 ? {
+          squad: 'raid-' + s.raids + '-' + Math.floor(i / 3),
+          wing: i % 3 - 1
+        } : {}),
+        alert: 60
       });
     }
     this.notify('Raid incoming · Defend your grid');
@@ -502,7 +512,7 @@ export class Game {
     s.time += dt;
     this.player(dt, input);
     this.load();
-    frontierStep(this,dt)
+    frontierStep(this, dt);
     this.fight(dt);
     if (s.p.hp <= 0) {
       this.dead = true;

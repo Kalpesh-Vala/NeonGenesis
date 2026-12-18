@@ -346,8 +346,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
           if (gate) {
             const dx = Math.abs(gate.x - x) / 64, dy = Math.abs(gate.y - y) / 64;
             const wall = gate.id === 0 ? dy === 2 && dx > 2 : gate.id === 1 ? dx === 2 && dy === 2 : dx === 3 && dy > 1 && dy < 5;
-            if (wall || Math.max(dx, dy) === 6 && Math.min(dx, dy) > 1)
-              objects.push({ ...obj, kind: wall ? "wreck" : "tower", solid: true });
+            if (wall || Math.max(dx, dy) === 6 && Math.min(dx, dy) > 1) objects.push({
+              ...obj,
+              kind: wall ? "wreck" : "tower",
+              solid: true
+            });
             continue;
           }
           if (protectedSites.some((o) => dist(obj, o) < 90)) continue;
@@ -499,7 +502,12 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     coop: ["Haven defense", 4, "Share metal, build defenses and survive five waves"]
   };
   var arenas = ["Skybridge", "Freight docks", "Reactor"];
-  var sq = (x, y, w, h) => ({ x, y, w, h });
+  var sq = (x, y, w, h) => ({
+    x,
+    y,
+    w,
+    h
+  });
   function terrain(map) {
     const walls = [];
     for (const x of [-1, 1]) for (const y of [-1, 1]) {
@@ -517,20 +525,81 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     if (!walls.some((w) => intersects(p.x, y, 15, w))) p.y = y;
     p.angle = i.a;
   }
-  var neutral = () => ({ dx: 0, dy: 0, a: 0, fire: false, action: false, build: false, seq: 0 });
+  var neutral = () => ({
+    dx: 0,
+    dy: 0,
+    a: 0,
+    fire: false,
+    action: false,
+    build: false,
+    seq: 0
+  });
   function validInput(i) {
     return !!i && Number.isSafeInteger(i.seq) && i.seq > 0 && [i.dx, i.dy].every((v) => Number.isFinite(v) && Math.abs(v) <= 1) && Number.isFinite(i.a) && Math.abs(i.a) <= Math.PI + 1e-3 && [i.fire, i.action, i.build].every((v) => typeof v === "boolean");
   }
   var direction = (p, q) => Math.atan2(q.y - p.y, q.x - p.x);
+  function openSegment(p, q, walls, r = 16) {
+    for (const w of walls) {
+      let enter = 0, exit = 1;
+      for (const [axis, size] of [["x", "w"], ["y", "h"]]) {
+        const offset = w[axis] - p[axis], half = w[size] / 2 + r, d = q[axis] - p[axis];
+        if (!d) {
+          if (Math.abs(offset) > half) {
+            exit = -1;
+            break;
+          }
+          continue;
+        }
+        const a = (offset - half) / d, b = (offset + half) / d;
+        enter = Math.max(enter, Math.min(a, b));
+        exit = Math.min(exit, Math.max(a, b));
+      }
+      if (enter <= exit) return false;
+    }
+    return true;
+  }
+  function navigation(walls) {
+    const corners = [];
+    for (const w of walls) for (const i of [-1, 1]) for (const j of [-1, 1]) {
+      const x = w.x + i * (w.w / 2 + 23), y = w.y + j * (w.h / 2 + 23);
+      if (!walls.some((o) => intersects(x, y, 18, o))) corners.push({
+        x,
+        y
+      });
+    }
+    const paths2 = corners.map((a) => corners.map((b) => openSegment(a, b, walls) ? dist(a, b) : Infinity));
+    for (let k = 0; k < paths2.length; k++) for (const row2 of paths2) for (let j = 0; j < paths2.length; j++) row2[j] = Math.min(row2[j], row2[k] + paths2[k][j]);
+    return (p, q) => {
+      if (openSegment(p, q, walls, 14)) return q;
+      let best = Infinity, waypoint = q;
+      const enter = corners.map((a) => openSegment(p, a, walls, 14) ? dist(p, a) : Infinity);
+      const exit = corners.map((a) => openSegment(a, q, walls, 14) ? dist(q, a) : Infinity);
+      for (let i = 0; i < paths2.length; i++) for (let j = 0; j < paths2.length; j++) {
+        const cost2 = enter[i] + paths2[i][j] + exit[j];
+        if (cost2 < best) {
+          best = cost2;
+          waypoint = corners[i];
+        }
+      }
+      return waypoint;
+    };
+  }
   var round = (v) => Math.round(v * 10) / 10;
   var Arena = class {
-    constructor({ mode, map = 0, fill = false, friendly = false, seed = "arena" }, roster2) {
+    constructor({
+      mode,
+      map = 0,
+      fill = false,
+      friendly = false,
+      seed = "arena"
+    }, roster2) {
       if (!Object.hasOwn(modes, mode) || !Number.isInteger(map) || !arenas[map] || roster2.length > modes[mode][1] || !roster2.length) throw Error("Invalid match");
       this.mode = mode;
       this.map = map;
       this.walls = terrain(map);
       this.rng = random(hash(seed));
       this.friendly = friendly;
+      this.route = navigation(this.walls);
       this.tick = 0;
       this.round = 1;
       this.score = [0, 0];
@@ -546,20 +615,51 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       this.uid = 0;
       this.core = 500;
       this.stock = 40;
-      this.players = roster2.map(({ id, name, look }) => ({ id, name, look, ai: false }));
+      this.players = roster2.map(({
+        id,
+        name,
+        look
+      }) => ({
+        id,
+        name,
+        look,
+        ai: false
+      }));
       if (fill && mode !== "coop") while (this.players.length < modes[mode][1]) {
         const id = this.players.length;
-        this.players.push({ id: "ai" + id, name: "[AI] Unit " + (id + 1), ai: true });
+        this.players.push({
+          id: "ai" + id,
+          name: "[AI] Unit " + (id + 1),
+          ai: true
+        });
       }
-      this.players.forEach((p, j) => Object.assign(p, { team: mode === "coop" ? 0 : mode === "royale" ? j : j % 2, kills: 0, deaths: 0, metal: 15, seq: 0, input: neutral(), trade: 0, effects: 0 }));
+      this.players.forEach((p, j) => Object.assign(p, {
+        team: mode === "coop" ? 0 : mode === "royale" ? j : j % 2,
+        kills: 0,
+        deaths: 0,
+        metal: 15,
+        seq: 0,
+        input: neutral(),
+        trade: 0,
+        effects: 0
+      }));
       this.reset();
     }
     point(r = 745) {
       for (let j = 0; j < 80; j++) {
         const x = (this.rng() * 2 - 1) * r, y = (this.rng() * 2 - 1) * Math.min(r, 515);
-        if (!this.walls.some((w) => intersects(x, y, 24, w)) && this.players.every((p) => !Number.isFinite(p.x) || dist(p, { x, y }) > 105)) return { x, y };
+        if (!this.walls.some((w) => intersects(x, y, 24, w)) && this.players.every((p) => !Number.isFinite(p.x) || dist(p, {
+          x,
+          y
+        }) > 105)) return {
+          x,
+          y
+        };
       }
-      return { x: 0, y: 100 };
+      return {
+        x: 0,
+        y: 100
+      };
     }
     reset() {
       this.remaining = this.mode === "duel" ? 75 : this.mode === "team" ? 240 : this.mode === "coop" ? 360 : 180;
@@ -567,16 +667,49 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       this.loot.length = 0;
       this.players.forEach((p, j) => {
         const side = p.team ? 1 : -1;
-        const pos = this.mode === "royale" ? this.point() : { x: this.mode === "coop" ? j * 55 - 85 : side * 655, y: this.mode === "team" ? (Math.floor(j / 2) - 1) * 238 : this.mode === "coop" ? 70 : 0 };
-        Object.assign(p, pos, { spawn: pos, hp: 120, cd: 0, angle: side > 0 ? Math.PI : 0, respawn: 0, boost: 0, revive: 0, buildCd: 0, guard: 0 });
+        const pos = this.mode === "royale" ? this.point() : {
+          x: this.mode === "coop" ? j * 55 - 85 : side * 655,
+          y: this.mode === "team" ? (Math.floor(j / 2) - 1) * 238 : this.mode === "coop" ? 70 : 0
+        };
+        Object.assign(p, pos, {
+          spawn: pos,
+          hp: 120,
+          cd: 0,
+          angle: side > 0 ? Math.PI : 0,
+          respawn: 0,
+          boost: 0,
+          revive: 0,
+          buildCd: 0,
+          guard: 0
+        });
       });
-      if (this.mode === "royale") for (let j = 0; j < 28; j++) this.loot.push({ ...this.point(), id: ++this.uid, boost: j % 2 });
+      if (this.mode === "royale") for (let j = 0; j < 28; j++) this.loot.push({
+        ...this.point(),
+        id: ++this.uid,
+        boost: j % 2
+      });
     }
     accept(id, i) {
       const p = this.players.find((p2) => p2.id === id);
       if (!p || p.ai || !validInput(i) || i.seq <= p.input.seq) return false;
-      const { dx, dy, a, fire, action: action2, build, seq } = i;
-      p.input = { dx, dy, a, fire, action: action2, build, seq };
+      const {
+        dx,
+        dy,
+        a,
+        fire,
+        action: action2,
+        build,
+        seq
+      } = i;
+      p.input = {
+        dx,
+        dy,
+        a,
+        fire,
+        action: action2,
+        build,
+        seq
+      };
       return true;
     }
     // The sender can transfer their own match metal or deposit into the shared treasury.
@@ -592,10 +725,34 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     }
     bot(p) {
       const enemies2 = this.players.filter((q2) => q2.hp > 0 && q2.team !== p.team).sort((a2, b) => dist(a2, p) - dist(b, p));
-      const q = enemies2[0] || { x: 0, y: 0 }, d = dist(p, q), a = direction(p, q);
+      const q = enemies2[0] || {
+        x: 0,
+        y: 0
+      }, d = dist(p, q), a = direction(p, q);
+      const goal = this.mode === "royale" && Math.hypot(p.x, p.y) > this.zone * 0.65 ? {
+        x: 0,
+        y: 0
+      } : q;
+      const point2 = this.route(p, goal);
+      if (point2 !== goal) {
+        const dir = direction(p, point2);
+        return {
+          dx: Math.cos(dir),
+          dy: Math.sin(dir),
+          a: dir,
+          fire: false,
+          seq: 0
+        };
+      }
       const chase = d > 260 ? 1 : d < 145 ? -0.55 : 0.1, strafe = Math.sin(this.tick * 0.042 + p.team) * 0.84;
       const returning = this.mode === "royale" && Math.hypot(p.x, p.y) > this.zone * 0.65;
-      return { dx: returning ? -p.x / 300 : Math.cos(a) * chase - Math.sin(a) * strafe, dy: returning ? -p.y / 300 : Math.sin(a) * chase + Math.cos(a) * strafe, a: a + Math.sin(this.tick * 0.28 + p.team) * 0.063, fire: d < 730, seq: 0 };
+      return {
+        dx: returning ? -p.x / 300 : Math.cos(a) * chase - Math.sin(a) * strafe,
+        dy: returning ? -p.y / 300 : Math.sin(a) * chase + Math.cos(a) * strafe,
+        a: a + Math.sin(this.tick * 0.28 + p.team) * 0.063,
+        fire: d < 730,
+        seq: 0
+      };
     }
     damage(p, n, source) {
       if (p.hp <= 0 || p.guard > 0) return;
@@ -610,23 +767,51 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       }
     }
     shoot(p, a, n, hostile = false) {
-      this.shots.push({ x: p.x, y: p.y, id: ++this.uid, owner: p.id, team: p.team, vx: Math.cos(a) * (hostile ? 270 : 615), vy: Math.sin(a) * (hostile ? 270 : 615), damage: n, ttl: 2.5, hostile });
+      this.shots.push({
+        x: p.x,
+        y: p.y,
+        id: ++this.uid,
+        owner: p.id,
+        team: p.team,
+        vx: Math.cos(a) * (hostile ? 270 : 615),
+        vy: Math.sin(a) * (hostile ? 270 : 615),
+        damage: n,
+        ttl: 2.5,
+        hostile
+      });
     }
     cooperation(p, i) {
       if (i.build && p.buildCd <= 0 && this.stock >= 20 && this.towers.length < 10) {
         const x = Math.round((p.x + Math.cos(i.a) * 64) / 48) * 48, y = Math.round((p.y + Math.sin(i.a) * 64) / 48) * 48;
-        if (Math.hypot(x, y) < 460 && Math.hypot(x, y) > 52 && !this.walls.some((w) => intersects(x, y, 20, w)) && !this.towers.some((t) => dist(t, { x, y }) < 44)) {
+        if (Math.hypot(x, y) < 460 && Math.hypot(x, y) > 52 && !this.walls.some((w) => intersects(x, y, 20, w)) && !this.towers.some((t) => dist(t, {
+          x,
+          y
+        }) < 44)) {
           this.stock -= 20;
           p.buildCd = 1;
-          this.towers.push({ x, y, id: "turret" + ++this.uid, hp: 155, team: 0, cd: 0 });
+          this.towers.push({
+            x,
+            y,
+            id: "turret" + ++this.uid,
+            hp: 155,
+            team: 0,
+            cd: 0
+          });
         }
       }
       if (i.action) {
         const down = this.players.find((a) => !a.left && a.hp <= 0 && dist(p, a) < 86);
         if (down) {
           down.revive += STEP;
-          if (down.revive >= 1.2) Object.assign(down, { hp: 70, guard: 2, revive: 0 });
-        } else if (dist(p, { x: 0, y: 0 }) < 100 && this.core < 500 && p.metal > 0 && this.tick % 5 === 0) {
+          if (down.revive >= 1.2) Object.assign(down, {
+            hp: 70,
+            guard: 2,
+            revive: 0
+          });
+        } else if (dist(p, {
+          x: 0,
+          y: 0
+        }) < 100 && this.core < 500 && p.metal > 0 && this.tick % 5 === 0) {
           this.core = Math.min(500, this.core + 10);
           p.metal--;
         }
@@ -646,22 +831,34 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
           const boss = this.wave === 5 && k === 0, hp = boss ? 500 * this.players.length : 32 + this.wave * 6;
           let a = this.rng() * Math.PI * 2;
           for (let tries = 0; tries < 16 && this.walls.some((w) => intersects(Math.cos(a) * 690, Math.sin(a) * 515, 48, w)); tries++) a += 0.29;
-          this.foes.push({ id: "foe" + ++this.uid, x: Math.cos(a) * 690, y: Math.sin(a) * 515, hp, max: hp, cd: 1, boss });
+          this.foes.push({
+            id: "foe" + ++this.uid,
+            x: Math.cos(a) * 690,
+            y: Math.sin(a) * 515,
+            hp,
+            max: hp,
+            cd: 1,
+            boss
+          });
         }
       }
       for (const t of this.towers) {
-        const e = this.foes.find((f) => dist(f, t) < 395);
+        const e = this.foes.find((f) => dist(f, t) < 395 && openSegment(t, f, this.walls, 3));
         if ((t.cd -= STEP) <= 0 && e) {
-          this.shoot(t, direction(t, e), 19);
+          t.angle = direction(t, e);
+          this.shoot(t, t.angle, 19);
           t.cd = 0.49;
         }
       }
       for (const f of this.foes) {
         const targets = [...this.towers, ...this.players].filter((p) => p.hp > 0 && dist(f, p) < 235);
-        const target = targets.sort((a2, b) => dist(f, a2) - dist(f, b))[0] || { x: 0, y: 0 };
-        const a = direction(f, target);
-        if (dist(f, target) > 46) {
-          const v = (f.boss ? 53 : 65 + this.wave * 6) * STEP;
+        const target = targets.sort((a2, b) => dist(f, a2) - dist(f, b))[0] || {
+          x: 0,
+          y: 0
+        };
+        const point2 = this.route(f, target), a = direction(f, point2);
+        if (dist(f, target) > 46 || point2 !== target) {
+          const v = Math.min(dist(f, point2), (f.boss ? 53 : 65 + this.wave * 6) * STEP);
           f.x += Math.cos(a) * v;
           f.y += Math.sin(a) * v;
         }
@@ -671,7 +868,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
             for (let j = -phase; j <= phase; j++) this.shoot(f, a + j * 0.34, 10, true);
             f.cd = 1.8 - phase * 0.21;
           }
-          if (dist(f, target) < 50) {
+          if (point2 === target && dist(f, target) < 50) {
             if (target.input) this.damage(target, 9);
             else if (target.id) target.hp -= 13;
             else this.core = Math.max(0, this.core - 11);
@@ -728,7 +925,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         const i = p.ai ? this.bot(p) : p.input;
         p.seq = i.seq;
         if (p.hp <= 0) {
-          if (this.mode === "team" && (p.respawn -= STEP) <= 0) Object.assign(p, p.spawn, { hp: 120, guard: 1.6 });
+          if (this.mode === "team" && (p.respawn -= STEP) <= 0) Object.assign(p, p.spawn, {
+            hp: 120,
+            guard: 1.6
+          });
           continue;
         }
         p.guard -= STEP;
@@ -782,7 +982,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     snapshot(viewer) {
       const origin = this.players.find((p) => p.id === viewer);
       const nearby = (o) => !origin || !origin.hp || dist(origin, o) < 1100;
-      const compact = (o) => ({ ...o, x: round(o.x), y: round(o.y) });
+      const compact = (o) => ({
+        ...o,
+        x: round(o.x),
+        y: round(o.y)
+      });
       return {
         tick: this.tick,
         mode: this.mode,
@@ -797,10 +1001,49 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         core: this.core,
         stock: this.stock,
         lastTrade: this.lastTrade || "",
-        players: this.players.map(({ id, name, ai, team, kills, deaths, metal, seq, trade, hp, respawn, x, y, angle: angle2, left, boost }) => compact({ id, name, ai, team, kills, deaths, metal, seq, trade, hp: round(hp), respawn: round(respawn), x, y, angle: Math.round(angle2 * 100) / 100, left, boost })),
+        players: this.players.map(({
+          id,
+          name,
+          ai,
+          team,
+          kills,
+          deaths,
+          metal,
+          seq,
+          trade,
+          hp,
+          respawn,
+          x,
+          y,
+          angle: angle2,
+          left,
+          boost
+        }) => compact({
+          id,
+          name,
+          ai,
+          team,
+          kills,
+          deaths,
+          metal,
+          seq,
+          trade,
+          hp: round(hp),
+          respawn: round(respawn),
+          x,
+          y,
+          angle: Math.round(angle2 * 100) / 100,
+          left,
+          boost
+        })),
         foes: this.foes.map(compact),
         towers: this.towers.map(compact),
-        shots: this.shots.filter(nearby).map((b) => ({ id: b.id, x: round(b.x), y: round(b.y), team: b.team ?? -1 })),
+        shots: this.shots.filter(nearby).map((b) => ({
+          id: b.id,
+          x: round(b.x),
+          y: round(b.y),
+          team: b.team ?? -1
+        })),
         loot: this.loot.filter(nearby).map(compact)
       };
     }
@@ -891,14 +1134,24 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     const v = s.v2;
     if (!v.equipment[id]) {
       const roll = random(hash(s.seed + "-" + v.serial++ + "-" + id));
-      v.equipment[id] = { power: Math.floor(roll() * 14), spread: Math.floor(roll() * 13), durability: 100, mod: 0, rank: 0, mag: guns[id][0] };
+      v.equipment[id] = {
+        power: Math.floor(roll() * 14),
+        spread: Math.floor(roll() * 13),
+        durability: 100,
+        mod: 0,
+        rank: 0,
+        mag: guns[id][0]
+      };
     }
     return v.equipment[id];
   }
   function operator(s, look = {}) {
     const p = s.p;
     const cls = classes[look.cls] ? Number(look.cls) : 0;
-    const style = { name: String(look.name || "Nova").replace(/[<>&"]/g, "").trim().slice(0, 18) || "Nova", cls };
+    const style = {
+      name: String(look.name || "Nova").replace(/[<>&"]/g, "").trim().slice(0, 18) || "Nova",
+      cls
+    };
     for (const [k, opts] of Object.entries(appearance)) style[k] = Number.isInteger(look[k]) && opts[look[k]] ? look[k] : k === "theme" ? cls : 0;
     s.version = 2;
     s.v2 = {
@@ -941,14 +1194,25 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     for (let i = 0; i < Math.min(240, d) - 5; i += 6) g.world.move(p, Math.cos(a) * 6, Math.sin(a) * 6, 14);
   }
   function mine(g) {
-    const { p, v2: v } = g.s;
+    const {
+      p,
+      v2: v
+    } = g.s;
     if (v.mines.length >= 8 || !g.pay([3, 1])) return false;
-    v.mines.push({ x: p.x, y: p.y });
+    v.mines.push({
+      x: p.x,
+      y: p.y
+    });
     g.sound("build");
     return true;
   }
   function cast(g, i) {
-    const { s } = g, { v2: v, p } = s;
+    const {
+      s
+    } = g, {
+      v2: v,
+      p
+    } = s;
     if (!v || !Number.isInteger(i) || i < 0 || i > 3 || v.cool[i] > 0 || g.dead || v.ride !== -1) return false;
     const n = v.look.cls * 4 + i, r = 1 + v.skill[i] * 0.2, energy = [10, 16, 22, 45][i];
     if (p.energy < energy) {
@@ -1022,7 +1286,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         boost("haste", 7);
         break;
       case 14:
-        v.mines.push({ x: p.x, y: p.y });
+        v.mines.push({
+          x: p.x,
+          y: p.y
+        });
         if (v.mines.length > 8) v.mines.shift();
         break;
       case 15:
@@ -1067,7 +1334,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     return true;
   }
   function reload(g) {
-    const { p, v2: v } = g.s;
+    const {
+      p,
+      v2: v
+    } = g.s;
     if (!v || v.reload > 0 || p.weapon === 1) return;
     const w = p.weapon, a = gear(g.s, w);
     if (a.mag === guns[w][0]) return;
@@ -1080,7 +1350,12 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     g.sound("build");
   }
   function maintain(g, dt) {
-    const { s } = g, { v2: v, p } = s;
+    const {
+      s
+    } = g, {
+      v2: v,
+      p
+    } = s;
     if (!v) return;
     for (let i = 0; i < 4; i++) v.cool[i] = Math.max(0, v.cool[i] - dt);
     v.recoil = Math.max(0, v.recoil - dt * 0.48);
@@ -1102,7 +1377,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     }
   }
   function execute(g) {
-    const { p, bots } = g.s, e = bots.find((a) => a.hp > 0 && a.hp <= a.max * 0.28 && dist(a, p) < 116 && g.world.clear(p, a));
+    const {
+      p,
+      bots
+    } = g.s, e = bots.find((a) => a.hp > 0 && a.hp <= a.max * 0.28 && dist(a, p) < 116 && g.world.clear(p, a));
     if (g.s.v2.ride >= 0) return;
     if (!e) {
       g.notify("Finish a nearby machine below 28% HP");
@@ -1117,7 +1395,12 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     return (1 + a.power * 0.01 + a.rank * 0.12 + (a.mod === 2 ? 0.24 : 0) + Math.min(0.2, v.mastery[w] * 1e-3)) * (cls === 0 && w === 1 ? 1.4 : cls === 5 && guns[w][1] === 2 ? 1.35 : 1) * (a.durability > 0 ? 1 : 0.55) * (buff(s, "cloak") && cls === 1 ? 1.7 : 1) * (buff(s, "focus") ? 2 : 1);
   }
   function prepareShot(g) {
-    const { s } = g, { v2: v, p } = s, w = p.weapon, a = gear(s, w);
+    const {
+      s
+    } = g, {
+      v2: v,
+      p
+    } = s, w = p.weapon, a = gear(s, w);
     if (v.reload > 0) return null;
     if (w !== 1 && !a.mag) {
       reload(g);
@@ -1135,10 +1418,22 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     a.durability = clamp(a.durability - (a.mod === 2 ? 0.43 : 0.2), 0, 100);
     v.mastery[w]++;
     if (w !== 1 && !a.mag) reload(g);
-    return { dir, speed, count, scatter: scatter * spread, blast, factor: damageFactor(s, w) * charge * (1 + v.combo * 0.35) };
+    return {
+      dir,
+      speed,
+      count,
+      scatter: scatter * spread,
+      blast,
+      factor: damageFactor(s, w) * charge * (1 + v.combo * 0.35)
+    };
   }
   function improve(g, kind, id) {
-    const { s } = g, { p, v2: v } = s, a = gear(s, p.weapon);
+    const {
+      s
+    } = g, {
+      p,
+      v2: v
+    } = s, a = gear(s, p.weapon);
     if (kind === "mod" && attachment[id] && a.mod !== id && g.pay([6, 2, 0, 1])) a.mod = id;
     else if (kind === "fix" && a.durability < 100 && g.pay([5])) a.durability = 100;
     else if (kind === "rank" && a.rank < 4 && g.pay([12, 4, 2])) a.rank++;
@@ -1168,22 +1463,86 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   ];
   enemies.push(...bosses);
   var towns = ["Aegis Station", "Arc Furnace", "Ember Gate", "Moss Landing", "North Ferry", "Spindle", "Starfall", "Old Canal"];
-  var coordinates = [[-1024, 1024], [1536, -1024], [-2048, -1024], [1536, 2048], [-1024, -2048], [2560, 512], [-2048, 2560], [512, 1536]];
+  var coordinates = [
+    [-1024, 1024],
+    [1536, -1024],
+    [-2048, -1024],
+    [1536, 2048],
+    [-1024, -2048],
+    [2560, 512],
+    [-2048, 2560],
+    [512, 1536]
+  ];
   function initialize(s) {
     const v = s.v2;
     if (!v || v.factions.length) return;
-    v.factions = houses.map((h, i) => ({ rep: [10, -28, -16, 5][i], stock: [80, 20, 15, 17, 11, 5], units: 4, tech: 1, allies: [], action: "Gather", turn: 0 }));
-    v.towns = coordinates.map(([x, y], i) => ({ x, y, id: i, owner: i < 4 ? i : -1, name: towns[i], kind: "town", hp: i < 4 ? 150 : 0, buildings: i < 4 ? 1 : 0 }));
-    v.gates = zones.map(([name, , x, y], i) => ({ x, y, name, id: i, kind: "gate" }));
+    v.factions = houses.map((h, i) => ({
+      rep: [10, -28, -16, 5][i],
+      stock: [80, 20, 15, 17, 11, 5],
+      units: 4,
+      tech: 1,
+      allies: [],
+      action: "Gather",
+      turn: 0
+    }));
+    v.towns = coordinates.map(([x, y], i) => ({
+      x,
+      y,
+      id: i,
+      owner: i < 4 ? i : -1,
+      name: towns[i],
+      kind: "town",
+      hp: i < 4 ? 150 : 0,
+      buildings: i < 4 ? 1 : 0
+    }));
+    v.gates = zones.map(([name, , x, y], i) => ({
+      x,
+      y,
+      name,
+      id: i,
+      kind: "gate"
+    }));
     const rnd = random(hash(s.seed + "-events"));
-    v.caches = Array.from({ length: 9 }, (_, i) => ({ x: 512 * (Math.floor(rnd() * 15) - 7), y: 512 * (i % 2 ? -1 : 1) * (3 + Math.floor(rnd() * 6)) + 128, name: "Echo " + (i + 1), kind: "echo", id: i }));
-    v.stations = [{ name: "Haven rail", kind: "station", x: 0, y: -192, id: 0 }, ...v.towns.slice(0, 4).map((t, i) => ({ kind: "station", x: t.x, y: t.y + 128, name: t.name + " rail", id: i + 1 }))];
+    v.caches = [];
+    for (let i = 0; i < 9; i++) {
+      for (let attempt = 0; attempt < 32; attempt++) {
+        const x = 512 * (Math.floor(rnd() * 15) - 7), y = 512 * (i % 2 ? -1 : 1) * (3 + Math.floor(rnd() * 6)) + 128;
+        const item = {
+          x,
+          y,
+          name: "Echo " + (i + 1),
+          kind: "echo",
+          id: i
+        };
+        if (v.towns.some((o) => dist(item, o) < 260) || v.gates.some((o) => dist(item, o) < 640) || v.caches.some((o) => dist(item, o) < 390)) continue;
+        v.caches.push(item);
+        break;
+      }
+    }
+    v.stations = [{
+      name: "Haven rail",
+      kind: "station",
+      x: 0,
+      y: -192,
+      id: 0
+    }, ...v.towns.slice(0, 4).map((t, i) => ({
+      kind: "station",
+      x: t.x,
+      y: t.y + 128,
+      name: t.name + " rail",
+      id: i + 1
+    }))];
     v.route = null;
     v.fields = [];
-    v.market = { stock: [120, 20, 15, 16, 13, 7], rep: 0 };
+    v.market = {
+      stock: [120, 20, 15, 16, 13, 7],
+      rep: 0
+    };
   }
   function factionTurn(g) {
-    const { s } = g, v = s.v2;
+    const {
+      s
+    } = g, v = s.v2;
     for (const [i, f] of v.factions.entries()) {
       const h = houses[i], own = v.towns.filter((t) => t.owner === i), rnd = random(hash(s.seed + ":" + i + ":" + f.turn++));
       const goodsRate = 1 + own.reduce((n, t) => n + t.buildings, 0);
@@ -1228,7 +1587,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
           const foe = v.factions[t.owner];
           const reach = own.length ? Math.min(...own.map((a) => dist(a, t))) : dist(v.towns[i], t);
           const strategy = [t.buildings * 9, (foe?.tech || 1) * 4, -t.hp * 0.21, -reach * 0.012][i];
-          return { town: t, score: strategy + 12 * rnd() - reach * 3e-3 };
+          return {
+            town: t,
+            score: strategy + 12 * rnd() - reach * 3e-3
+          };
         });
         const target = rated.sort((a, b) => b.score - a.score)[0]?.town;
         if (!target) continue;
@@ -1258,7 +1620,13 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       const owner = v.factions[t.owner];
       if (owner.rep < 0 && owner.units && s.bots.filter((e) => e.outpost === t.id).length < 2) {
         const point2 = g.free(t, 105);
-        g.spawn(houses[t.owner][5], point2.x, point2.y, { faction: t.owner, outpost: t.id, max: 70 + owner.tech * 22, hp: 70 + owner.tech * 22, alert: 5 });
+        g.spawn(houses[t.owner][5], point2.x, point2.y, {
+          faction: t.owner,
+          outpost: t.id,
+          max: 70 + owner.tech * 22,
+          hp: 70 + owner.tech * 22,
+          alert: 5
+        });
       }
       if (owner.rep >= 0) {
         for (const e of s.bots) if (e.outpost === t.id && e.faction === t.owner) {
@@ -1291,8 +1659,20 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     const value = Math.max(2, Math.ceil(base * (1 + (18 - Math.min(36, f.stock[i])) / 42) * (1 - f.rep * 2e-3) * (houses[house]?.[4] === i ? 0.75 : 1)));
     return buy ? value : Math.max(1, value - 2);
   }
+  var commissions = [0, 1, 6, 7, 8];
+  function commissionPrice(g, id, house) {
+    if (!commissions.includes(id)) return Infinity;
+    const materials = recipes[id][2];
+    return materials.reduce((total, n, i) => total + n * (i === 0 ? 1 : quote(g, i, true, house)), 3);
+  }
   function exchange(g, kind, id, house, nonce) {
-    const { s } = g, { v2: v, p, stock } = s, f = v.factions[house] || v.market;
+    const {
+      s
+    } = g, {
+      v2: v,
+      p,
+      stock
+    } = s, f = v.factions[house] || v.market;
     if (!Number.isInteger(house) || house < -1 || house > 3) return false;
     if (!Number.isSafeInteger(nonce) || nonce !== v.historySequence + 1 || !Number.isInteger(id)) return false;
     let cost2 = 0, desc = "";
@@ -1317,10 +1697,17 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         delete v.equipment[id];
       }
       desc = (take ? "Acquire " : "Sell ") + weapons[id][0];
-    } else if (kind === "commission" && id === 0 && p.med + p.cell < g.pack && stock[0] >= 12) {
-      cost2 = 12;
-      p.med++;
-      desc = "Commission medkit";
+    } else if (kind === "commission" && commissions.includes(id)) {
+      const [name, , materials, stat] = recipes[id];
+      cost2 = commissionPrice(g, id, house);
+      if (stock[0] < cost2 || materials.some((n, i) => n > f.stock[i])) return false;
+      if (id <= 1 ? p.med + p.cell >= g.pack : p[stat] >= (id === 8 ? 3 : 5)) return false;
+      materials.forEach((n, i) => {
+        f.stock[i] -= n;
+      });
+      p[stat]++;
+      g.grid();
+      desc = "Commission " + name;
     } else return false;
     stock[0] -= cost2;
     f.stock[0] += cost2;
@@ -1346,7 +1733,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     return true;
   }
   function encounter(g, o) {
-    const { s } = g, v = s.v2;
+    const {
+      s
+    } = g, v = s.v2;
     if (o.kind === "station") {
       if (!v.activated.includes(o.id)) v.activated.push(o.id);
       g.events.open?.("rail", o);
@@ -1361,7 +1750,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       g.notify("Terminal log recovered \xB7 See Journal");
       for (let j = 0; j < 3; j++) {
         const q = g.free(o, 210);
-        g.spawn(j, q.x, q.y, { alert: 5 });
+        g.spawn(j, q.x, q.y, {
+          alert: 5
+        });
       }
     } else if (o.kind === "gate") {
       if (v.cleared.includes(o.id)) {
@@ -1375,14 +1766,29 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       const zone = zones[o.id], keys2 = [];
       for (let k = 0; k < o.id + 2; k++) {
         const angle2 = k * Math.PI * 2 / (o.id + 2);
-        const node2 = { index: k, kind: "key", name: ["Salvage flight recorder", "Purge cooling relay", "Disarm vault lock"][o.id], x: o.x + Math.round(Math.cos(angle2) * 256), y: o.y + Math.round(Math.sin(angle2) * 256) };
+        const node2 = {
+          index: k,
+          kind: "key",
+          name: ["Salvage flight recorder", "Purge cooling relay", "Disarm vault lock"][o.id],
+          x: o.x + Math.round(Math.cos(angle2) * 256),
+          y: o.y + Math.round(Math.sin(angle2) * 256)
+        };
         keys2.push(node2);
         for (let j = 0; j < 2; j++) {
           const pt = g.free(node2, 95);
-          g.spawn(zone[5 + j], pt.x, pt.y, { alert: 4, sector: o.id, squad: "vault-" + o.id, wing: j ? 1 : -1 });
+          g.spawn(zone[5 + j], pt.x, pt.y, {
+            alert: 4,
+            sector: o.id,
+            squad: "vault-" + o.id,
+            wing: j ? 1 : -1
+          });
         }
       }
-      v.route = { id: o.id, keys: keys2, started: s.time };
+      v.route = {
+        id: o.id,
+        keys: keys2,
+        started: s.time
+      };
       g.notify(zone[7]);
       s.mark = null;
     } else if (o.kind === "key") {
@@ -1400,7 +1806,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       g.xp(30);
       if (!v.route.keys.length) {
         const id = v.route.id, gate = v.gates[id];
-        g.spawn(zones[id][4], gate.x, gate.y, { alert: 30 });
+        g.spawn(zones[id][4], gate.x, gate.y, {
+          alert: 30
+        });
       }
     } else return false;
     return true;
@@ -1419,12 +1827,17 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     g.collect([38, 20, 8, 11, 4, 4]);
   }
   function tactics(g, e, dt) {
-    const { s } = g, v = s.v2, p = s.p;
+    const {
+      s
+    } = g, v = s.v2, p = s.p;
     if (e.type < 7 || !v) return;
     e.special = (e.special ?? 2) - dt;
     if (e.special > 0) return;
     if (!e.warn) {
-      e.warn = { x: p.x, y: p.y };
+      e.warn = {
+        x: p.x,
+        y: p.y
+      };
       e.special = 1.15;
       e.veiled = e.type === 9;
       g.sound("alert");
@@ -1441,7 +1854,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       g.explode(target, 110, "#ff8932");
       for (const b of [...s.base]) if (dist(target, b) < 110) g.hurt(110, b);
     } else if (e.type === 8) {
-      v.fields.push({ ...target, until: s.time + 9 });
+      v.fields.push({
+        ...target,
+        until: s.time + 9
+      });
       g.explode(target, 98, "#bf6aff");
     } else {
       const spot = g.free(target, 64);
@@ -1449,14 +1865,20 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       e.y = spot.y;
       for (let j = 0; j < e.phase; j++) {
         const a = g.free(e, 125);
-        g.spawn(4, a.x, a.y, { hp: 1, alert: 6, decoy: true });
+        g.spawn(4, a.x, a.y, {
+          hp: 1,
+          alert: 6,
+          decoy: true
+        });
       }
       if (dist(p, target) < 88) g.hurt(21);
       g.explode(target, 88, "#d02aff");
     }
   }
   function frontierStep(g, dt) {
-    const { s } = g, v = s.v2;
+    const {
+      s
+    } = g, v = s.v2;
     if (!v) return;
     if (s.tick > 0 && s.tick % 12 === 0 && v.turn !== s.tick) {
       factionTurn(g);
@@ -1477,8 +1899,17 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   function hazards(s) {
     const v = s.v2;
     if (!v?.route) return [];
-    const { x, y, id } = v.gates[v.route.id];
-    return Array.from({ length: 3 + id }, (_, k) => ({ x: x + Math.cos(k * Math.PI * 2 / (3 + id) + s.time * 0.24 * id) * 155, y: y + Math.sin(k * Math.PI * 2 / (3 + id) + s.time * 0.24 * id) * 155 }));
+    const {
+      x,
+      y,
+      id
+    } = v.gates[v.route.id];
+    return Array.from({
+      length: 3 + id
+    }, (_, k) => ({
+      x: x + Math.cos(k * Math.PI * 2 / (3 + id) + s.time * 0.24 * id) * 155,
+      y: y + Math.sin(k * Math.PI * 2 / (3 + id) + s.time * 0.24 * id) * 155
+    }));
   }
 
   // src/vehicles.js
@@ -1492,7 +1923,12 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   var paints = ["#28f4ff", "#ff3985", "#ffb84b", "#ab8cff", "#7ce879"];
   var mount = (s) => s.v2?.fleet[s.v2.ride];
   function vehicle(g, action2, index2) {
-    const { s } = g, { v2: v, p } = s;
+    const {
+      s
+    } = g, {
+      v2: v,
+      p
+    } = s;
     if (!v || g.dead) return false;
     if (action2 === "order") {
       if (!Number.isInteger(index2) || index2 < 0) return false;
@@ -1501,7 +1937,17 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       const a2 = g.free(p, 82);
       if (g.world.collision(a2.x, a2.y, model[3]) || dist(p, a2) > 135 || v.fleet.some((f2) => dist(f2, a2) < 45)) return false;
       g.pay(model[10]);
-      v.fleet.push({ ...a2, type: index2, hp: model[4], fuel: model[6], cargo: 0, paint: index2, vx: 0, vy: 0, heading: 0 });
+      v.fleet.push({
+        ...a2,
+        type: index2,
+        hp: model[4],
+        fuel: model[6],
+        cargo: 0,
+        paint: index2,
+        vx: 0,
+        vy: 0,
+        heading: 0
+      });
       g.notify("Vehicle delivered \xB7 press V to board");
       return true;
     }
@@ -1542,7 +1988,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     return true;
   }
   function drive(g, i, dt) {
-    const { p } = g.s, f = mount(g.s), a = chassis[f.type];
+    const {
+      p
+    } = g.s, f = mount(g.s), a = chassis[f.type];
     const dx = i.dx || 0, dy = i.dy || 0, n = Math.max(1, Math.hypot(dx, dy)), top = f.fuel > 0 ? a[1] : 0;
     const ease = 1 - Math.exp(-dt * a[2] / a[1] * (f.type === 2 ? 1.2 : 2.6));
     f.vx += (dx / n * top - f.vx) * ease;
@@ -1562,7 +2010,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     if (i.attack) mountedShot(g);
   }
   function mountedShot(g) {
-    const { p } = g.s, f = mount(g.s), a = chassis[f.type];
+    const {
+      p
+    } = g.s, f = mount(g.s), a = chassis[f.type];
     if (p.cd > 0 || f.fuel <= 0) return;
     p.cd = a[8];
     f.fuel = Math.max(0, f.fuel - 0.2);
@@ -1582,11 +2032,30 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   }
 
   // src/sprites.js
-  function sprites({ path: path2, rect: rect2, ring: ring2, plate: plate2, text: text2, glow: glow2, local: local2, ink: ink2 }) {
+  function sprites({
+    path: path2,
+    rect: rect2,
+    ring: ring2,
+    plate: plate2,
+    text: text2,
+    glow: glow2,
+    local: local2,
+    ink: ink2
+  }) {
     const steel = "#466181", edge = "#9eb7c9";
-    const signs = { station: "\u2194", town: "$", gate: "\u25BC", echo: "\u2261", key: "\u2726" };
+    const signs = {
+      station: "\u2194",
+      town: "$",
+      gate: "\u25BC",
+      echo: "\u2261",
+      key: "\u2726"
+    };
     function pilot(c2, s) {
-      const { v2: v, p, time: time2 } = s, a = v.look, w = p.weapon;
+      const {
+        v2: v,
+        p,
+        time: time2
+      } = s, a = v.look, w = p.weapon;
       const tint = appearance.theme[a.theme], eye = appearance.eyes[a.eyes], shell = ["#203550", "#566683", "#c3e2ef"][a.outfit];
       const stride = p.motion ? Math.sin(p.walk) * (3 + p.motion * 2) : 0, recoil = Math.max(0, 1 - (weapons[w][2] - p.cd) * 10);
       const suit = [1, 1.15, 0.92][a.body] * (a.cls === 0 ? 1.12 : 1);
@@ -1746,7 +2215,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       }
       for (const f of v.fleet) if (visible(f) && f !== mount(s)) vehicle2(c2, f, s, false);
     }
-    return { scene, pilot, vehicle: vehicle2 };
+    return {
+      scene,
+      pilot,
+      vehicle: vehicle2
+    };
   }
 
   // src/render.js
@@ -1758,7 +2231,16 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   var c;
   var time;
   var quality = 1;
-  var art = sprites({ rect, ring, plate, path, glow, local, text, ink });
+  var art = sprites({
+    rect,
+    ring,
+    plate,
+    path,
+    glow,
+    local,
+    text,
+    ink
+  });
   function rect(x, y, w, h, f) {
     c.fillStyle = f;
     c.fillRect(x, y, w, h);
@@ -2038,11 +2520,30 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     if (o.level > 1) text("\u2605".repeat(o.level), 0, -42, G);
     if (!o.powered) text("OFFLINE", 0, -47, "#ff875e");
   }
+  var resourceAtlas;
   function node(o) {
+    if (!resourceAtlas) {
+      resourceAtlas = surface(768, 128);
+      const prev2 = c;
+      c = resourceAtlas.getContext("2d");
+      for (let type = 0; type < 6; type++) {
+        local(type * 128 + 64, 64);
+        c.scale(2, 2);
+        glyph({ type });
+        c.restore();
+      }
+      c = prev2;
+    }
     const col = colors[o.type];
     glow(0, 3, 49, col, 0.28);
     ring(0, 3, 18, "#061526", col + "99");
     ring(0, 3, 22, null, col, 1.4, time, time + 3);
+    c.drawImage(resourceAtlas, o.type * 128, 0, 128, 128, -32, -32, 64, 64);
+    const y = -32 + Math.sin(time * 3 + o.x) * 3;
+    path([-5, y - 4, 0, y, 5, y - 4], null, col, 2);
+  }
+  function glyph(o) {
+    const col = colors[o.type];
     if (o.type === 2 || o.type === 5) {
       for (let i = -1; i <= 1; i++) {
         local(i * 8, 1, i * 0.4);
@@ -2059,8 +2560,6 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         rect(3, -6, 5, 6, col);
       } else text(["", "\u03DF", "", "+", "F"][o.type], 0, -2, col, 12);
     }
-    const y = -32 + Math.sin(time * 3 + o.x) * 3;
-    path([-5, y - 4, 0, y, 5, y - 4], null, col, 2);
   }
   function character(p) {
     local(p.x, p.y, p.angle);
@@ -2090,7 +2589,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   function enemy(e) {
     const t = e.type, col = e.hacked > 0 ? "#67ff8d" : houses[e.faction]?.[2] || enemies[t][8], r = e.r, a = e.angle || 0;
     if (e.warn) {
-      const { x, y } = e.warn, r2 = t === 7 ? 110 : t === 8 ? 98 : 88;
+      const {
+        x,
+        y
+      } = e.warn, r2 = t === 7 ? 110 : t === 8 ? 98 : 88;
       path([e.x, e.y, x, y], null, col + "bb", 2);
       ring(x, y, r2, col + "33", col, 2);
       ring(x, y, r2 * clamp(e.special / 1.15, 0, 1), null, "#ffeded", 3);
@@ -2348,7 +2850,14 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         local(p.x, p.y + 12 * t, 1.4 * t);
         c.scale(1 + t * 0.24, 1 - t * 0.45);
         c.globalAlpha = 1 - t;
-        art.pilot(c, { ...s, p: { ...p, x: 0, y: 0 } });
+        art.pilot(c, {
+          ...s,
+          p: {
+            ...p,
+            x: 0,
+            y: 0
+          }
+        });
         c.restore();
         for (let i = 0; i < 34; i++) {
           const x = p.x + Math.cos(i * 2.5) * (13 + i * t), y = p.y + Math.sin(i * 2.5) * 18 - t * t * (13 + i * 2);
@@ -2470,10 +2979,15 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   };
   var tiles = /* @__PURE__ */ new Map();
   function drawArena(view2, s, previous, predicted, focus, walls, mouse2, alpha) {
-    const { w, h, dpr } = view2, scale = Math.max(0.68, Math.min(w / 1370, h / 900));
+    const {
+      w,
+      h,
+      dpr
+    } = view2, scale = Math.max(0.68, Math.min(w / 1370, h / 900));
     const cx = clamp(focus.x, -Math.max(0, 810 - w / (2 * scale)), Math.max(0, 810 - w / (2 * scale)));
     const cy = clamp(focus.y, -Math.max(0, 570 - h / (2 * scale)), Math.max(0, 570 - h / (2 * scale)));
     const aim = Math.atan2(mouse2.y - h / 2 + (cy - predicted.y) * scale, mouse2.x - w / 2 + (cx - predicted.x) * scale);
+    quality = view2.quality ?? 1;
     const accent = [C, G, "#b478ff"][s.map];
     c = view2.canvas.getContext("2d");
     time = s.tick / 25;
@@ -2484,7 +2998,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     c.translate(-cx, -cy);
     for (let j = -2; j <= 1; j++) for (let i = -2; i <= 1; i++) {
       const k = i * 10 + j;
-      if (!tiles.has(k)) tiles.set(k, floor({ cx: i, cy: j, seed: hashArena(i, j) }));
+      if (!tiles.has(k)) tiles.set(k, floor({
+        cx: i,
+        cy: j,
+        seed: hashArena(i, j)
+      }));
       c.drawImage(tiles.get(k), i * 512 - 32, j * 512 - 32, 512.4, 512.4);
     }
     plate(0, 0, 1600, 1110, 15, "#05112945", accent, 4);
@@ -2509,25 +3027,48 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       }
       for (const q of s.loot) {
         local(q.x, q.y);
-        node({ ...q, type: q.boost ? 2 : 4 });
+        node({
+          ...q,
+          type: q.boost ? 2 : 4
+        });
         c.restore();
       }
     }
     if (s.mode === "coop") {
       local(0, 0);
-      building({ type: 0, powered: true });
+      building({
+        type: 0,
+        powered: true
+      });
       c.restore();
       for (const t of s.towers) {
         local(t.x, t.y);
-        building({ type: 5, powered: true });
+        building({
+          type: 5,
+          powered: true,
+          angle: t.angle
+        });
         c.restore();
       }
-      for (const f of s.foes) enemy({ ...f, type: f.boss ? 5 : 0, r: f.boss ? 37 : 17, angle: Math.atan2(-f.y, -f.x) });
+      for (const f of s.foes) enemy({
+        ...f,
+        type: f.boss ? 5 : 0,
+        r: f.boss ? 37 : 17,
+        angle: Math.atan2(-f.y, -f.x)
+      });
     }
     for (const p of s.players) {
-      let a = { ...p, walk: time * 9, weapon: 0 };
+      let a = {
+        ...p,
+        walk: time * 9,
+        weapon: 0
+      };
       const old = previous?.players.find((q) => q.id === p.id);
-      if (p.id === predicted.id) Object.assign(a, { x: predicted.x, y: predicted.y, angle: aim });
+      if (p.id === predicted.id) Object.assign(a, {
+        x: predicted.x,
+        y: predicted.y,
+        angle: aim
+      });
       else if (old && dist(old, p) < 100) {
         a.x = old.x + (p.x - old.x) * alpha;
         a.y = old.y + (p.y - old.y) * alpha;
@@ -2564,7 +3105,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   var options = () => `<label class="row">Rules<select id="rules">${Object.entries(modes).map(([id, [name]]) => `<option value="${id}">${name}</option>`).join("")}</select></label>
 <label class="row">Arena<select id="arenaMap">${arenas.map((n, k) => `<option value="${k}">${n}</option>`).join("")}</select></label>
 <label class="row">Friendly fire<input id="friendly" type="checkbox"></label>`;
-  var config = () => ({ mode: $("rules").value, map: Number($("arenaMap").value), friendly: $("friendly").checked });
+  var config = () => ({
+    mode: $("rules").value,
+    map: Number($("arenaMap").value),
+    friendly: $("friendly").checked
+  });
   var get = (key3, def = "") => {
     try {
       return window.localStorage.getItem(key3) || def;
@@ -2585,7 +3130,13 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   }
   var ArenaClient = class {
     constructor(view2, settings2, audio2, notify2, exit) {
-      Object.assign(this, { view: view2, settings: settings2, audio: audio2, notify: notify2, exit });
+      Object.assign(this, {
+        view: view2,
+        settings: settings2,
+        audio: audio2,
+        notify: notify2,
+        exit
+      });
       this.active = false;
     }
     show(title, body) {
@@ -2621,7 +3172,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       this.active = false;
       clearTimeout(this.retryTimer);
       clearTimeout(this.openTimer);
-      this.send({ type: "leave" });
+      this.send({
+        type: "leave"
+      });
       this.socket?.close();
       this.socket = null;
       this.online = false;
@@ -2650,7 +3203,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       this.openTimer = setTimeout(() => {
         if (socket.readyState === 0) socket.close();
       }, 5e3);
-      socket.onopen = () => this.send({ type: "hello", name: get(nameKey), token: get("ng.guest") });
+      socket.onopen = () => this.send({
+        type: "hello",
+        name: get(nameKey),
+        token: get("ng.guest")
+      });
       socket.onmessage = (e) => {
         if (this.socket !== socket) return;
         this.received += e.data.length;
@@ -2720,13 +3277,18 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       if (m.type === "frame") {
         if (this.state && m.data.tick < this.state.tick) return;
         if (!m.full && (!this.state || m.data.tick !== this.state.tick + 1)) {
-          if (!this.syncing) this.send({ type: "sync" });
+          if (!this.syncing) this.send({
+            type: "sync"
+          });
           this.syncing = true;
           return;
         }
         this.syncing = false;
         if (m.stats) this.stats = m.stats;
-        this.frame(m.full ? m.data : { ...this.state, ...m.data });
+        this.frame(m.full ? m.data : {
+          ...this.state,
+          ...m.data
+        });
       }
     }
     action(act) {
@@ -2746,22 +3308,47 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
           clearTimeout(this.openTimer);
         }
         this.id = "local";
-        this.local = new Arena({ ...config(), seed: String(Date.now()), fill: true }, [{ name: "You", id: this.id }]);
+        this.local = new Arena({
+          ...config(),
+          seed: String(Date.now()),
+          fill: true
+        }, [{
+          name: "You",
+          id: this.id
+        }]);
         this.local.wait = 50;
         this.pending = [];
         this.seq = 0;
         this.frame(this.local.snapshot());
         return;
       }
-      if (k === "create") this.send({ type: k, ...config(), private: $("private").checked, fill: $("fill").checked });
-      else if (k === "join") this.send({ type: k, code: arg || $("invite").value.trim() });
-      else if (k === "ready") this.send({ type: k, ready: !this.room.members.find((p) => p.id === this.id).ready });
+      if (k === "create") this.send({
+        type: k,
+        ...config(),
+        private: $("private").checked,
+        fill: $("fill").checked
+      });
+      else if (k === "join") this.send({
+        type: k,
+        code: arg || $("invite").value.trim()
+      });
+      else if (k === "ready") this.send({
+        type: k,
+        ready: !this.room.members.find((p) => p.id === this.id).ready
+      });
       else if (k === "transfer") {
         const me = this.me, team = this.state.players.filter((p) => p !== me);
         const to = arg === "core" ? "core" : team[Number(arg)]?.id;
         if (this.local) this.local.transfer(this.id, to, 5, me.trade + 1);
-        else this.send({ type: k, amount: 5, to, nonce: me.trade + 1 });
-      } else this.send({ type: k });
+        else this.send({
+          type: k,
+          amount: 5,
+          to,
+          nonce: me.trade + 1
+        });
+      } else this.send({
+        type: k
+      });
     }
     frame(state) {
       const first = !this.state;
@@ -2783,7 +3370,12 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       if (state.result) {
         if (this.previous?.result) return;
         if (this.local) {
-          this.history.unshift({ result: state.result, mode: state.mode, kills: me.kills, deaths: me.deaths });
+          this.history.unshift({
+            result: state.result,
+            mode: state.mode,
+            kills: me.kills,
+            deaths: me.deaths
+          });
           set(recordKey, JSON.stringify(this.history.slice(0, 25)));
         }
         this.show("Match report", `<h2 class="cyan">${safe(state.result)}</h2><p>${modes[state.mode][0]} \xB7 ${this.local ? "Practice" : "Online"} \xB7 ${state.mode === "coop" ? state.wave + " waves" : state.score.join(" / ")}</p>
@@ -2791,7 +3383,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         return;
       }
       this.pending = state.wait ? [] : this.pending.filter((i) => i.seq > me.seq);
-      this.predicted = { ...me };
+      this.predicted = {
+        ...me
+      };
       if (me.hp > 0 && !state.wait) for (const i of this.pending) movePilot(this.predicted, i, this.walls);
       if (this.previous && this.previous.players.find((p) => p.id === me.id)?.hp > me.hp) this.audio.play("hurt");
       const coop = state.mode === "coop";
@@ -2806,7 +3400,16 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       this.acc += dt;
       while (this.acc >= STEP) {
         this.acc -= STEP;
-        const msg = { type: "input", seq: ++this.seq, dx: axis("KeyD", "KeyA"), dy: axis("KeyS", "KeyW"), a: camera, fire: this.fire, action: keys2.has("KeyE"), build: keys2.has("KeyB") };
+        const msg = {
+          type: "input",
+          seq: ++this.seq,
+          dx: axis("KeyD", "KeyA"),
+          dy: axis("KeyS", "KeyW"),
+          a: camera,
+          fire: this.fire,
+          action: keys2.has("KeyE"),
+          build: keys2.has("KeyB")
+        };
         if (this.local) {
           this.local.accept(this.id, msg);
           this.local.step();
@@ -2824,7 +3427,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         }
       }
       if (!this.local && now - this.lastPing > 1400) {
-        this.send({ type: "ping", stamp: now });
+        this.send({
+          type: "ping",
+          stamp: now
+        });
         this.lastPing = now;
       }
       if (now - this.traffic >= 1e3) {
@@ -2944,6 +3550,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         y
       };
       if (!buildings[i] || !Number.isFinite(x + y) || snap(x) !== x || snap(y) !== y || dist(loc, s.p) > 410) return "Build within 410 units";
+      if (s.v2?.fleet.some((f) => dist(f, loc) < 70)) return "Move vehicle clear of site";
       if (!i && s.base.some((b) => !b.type)) return "Only one command center";
       if (Math.max(Math.abs(x - s.p.x), Math.abs(y - s.p.y)) < 46 || s.bots.some((e) => dist(loc, e) < 36 + e.r) || world.collision(x, y, 30)) return "Site occupied";
       if (s.v2 && ([...s.v2.towns, ...s.v2.caches, ...s.v2.stations].some((o) => dist(o, loc) < 85) || s.v2.gates.some((o) => dist(o, loc) < 550))) return "Protected site";
@@ -3102,7 +3709,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     spawn(type, x, y, extra3) {
       if (this.s.bots.length >= 600 && type < 5 && !extra3?.raid) return;
       const stats = enemies[type], hp = Math.round(stats[1] * (0.62 + 0.38 * this.difficulty));
-      if (type >= 5) this.intro = { name: stats[0], until: this.s.time + 2.6, color: stats[8] };
+      if (type >= 5) this.intro = {
+        name: stats[0],
+        until: this.s.time + 2.6,
+        color: stats[8]
+      };
       this.s.bots.push({
         x,
         y,
@@ -3386,9 +3997,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       if (e.hacked > 0) {
         e.hacked -= dt;
         if (e.cd <= 0) {
-          const other = nearest(this.active, e, 480, (o) => o !== e && o.hp > 0);
+          const other = nearest(this.active, e, 480, (o) => o !== e && !(o.hacked > 0) && o.hp > 0);
           if (other) {
-            this.fire(e, angle(e, other), 560, 39, "#7eff93");
+            this.fire(e, angle(e, other), 560, 39, "#7eff93", false, false, e);
             e.cd = 0.35;
           }
         }
@@ -3459,7 +4070,13 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
           e.state = "regroup";
           if (!e.cover || e.cover.until < s.time) {
             const wall = nearest(world.near, e, 230, (o) => o.solid && !s.broken[o.id] && dist(o, p) > d);
-            e.cover = { ...wall ? { x: wall.x + Math.cos(dir + Math.PI) * 64, y: wall.y + Math.sin(dir + Math.PI) * 64 } : e.home, until: s.time + 2 };
+            e.cover = {
+              ...wall ? {
+                x: wall.x + Math.cos(dir + Math.PI) * 64,
+                y: wall.y + Math.sin(dir + Math.PI) * 64
+              } : e.home,
+              until: s.time + 2
+            };
           }
           const a = angle(e, e.cover);
           world.move(e, Math.cos(a) * move, Math.sin(a) * move, e.r);
@@ -3543,7 +4160,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
           stop = true;
         }
         if (!stop && !b.hostile) {
-          for (const e of this.neighbors(b)) if (e.hp > 0 && dist(e, b) < e.r + 6) {
+          for (const e of this.neighbors(b)) if (e !== b.origin && !(e.hacked > 0) && e.hp > 0 && dist(e, b) < e.r + 6) {
             if (!b.blast) this.hit(e, b.n, b.crit);
             stop = true;
             break;
@@ -3608,7 +4225,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       } else this.cells = null;
       for (const e of this.active) this.think(e, dt);
       for (const b of s.base) if (b.type === 5 && b.powered && (b.cd -= dt) <= 0) {
-        const e = nearest(this.active, b, 440, (a) => this.world.clear(a, b));
+        const e = nearest(this.active, b, 440, (a) => !(a.hacked > 0) && this.world.clear(a, b));
         if (e) {
           b.angle = angle(b, e);
           this.fire(b, b.angle, 680, (18 + b.level * 9) * (this.has(13) ? 1.4 : 1), "#6afaff", false, false, b);
@@ -3618,7 +4235,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       if (this.drones && (this.droneCd -= dt) <= 0) {
         this.droneCd = 0.6;
         for (let i = 0; i < this.drones; i++) {
-          const o = this.drone(i), e = nearest(this.active, o, 355);
+          const o = this.drone(i), e = nearest(this.active, o, 355, (a) => !(a.hacked > 0));
           if (e) this.fire(o, angle(o, e), 620, 17, "#97fd82");
         }
       }
@@ -3965,7 +4582,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       } = this;
       if (s.mark) return s.mark;
       if (s.v2?.route) {
-        const { keys: keys2, id } = s.v2.route;
+        const {
+          keys: keys2,
+          id
+        } = s.v2.route;
         return keys2[0] || s.bots.find((e) => e.type === 7 + id);
       }
       if (s.raid) {
@@ -4033,7 +4653,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         const point2 = this.free(start2, 100);
         this.spawn(i === 0 ? 1 : i % 3 ? 0 : 3, point2.x, point2.y, {
           raid: true,
-          ...s.v2 ? { squad: "raid-" + s.raids + "-" + Math.floor(i / 3), wing: i % 3 - 1 } : {},
+          ...s.v2 ? {
+            squad: "raid-" + s.raids + "-" + Math.floor(i / 3),
+            wing: i % 3 - 1
+          } : {},
           alert: 60
         });
       }
@@ -4162,13 +4785,21 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     return true;
   }
   function valid(s) {
-    const { v2: v, p } = s;
-    if (!clean({ ...s, seed: "" }) || !p.weapons.includes(0) || new Set(p.weapons).size !== p.weapons.length || s.time > 1e8 || Math.abs(s.time - s.tick) > 2) return false;
+    const {
+      v2: v,
+      p
+    } = s;
+    if (!clean({
+      ...s,
+      seed: ""
+    }) || !p.weapons.includes(0) || new Set(p.weapons).size !== p.weapons.length || s.time > 1e8 || Math.abs(s.time - s.tick) > 2) return false;
+    if (!s.badges.every((t) => typeof t === "string") || !Array.isArray(s.done) || !s.p.weapons.every((i) => index(i, 20))) return false;
     if (!s.base.every((b) => index(b.type, 10) && b.hp > 0 && b.max > 0 && index(b.level - 1, 3))) return false;
     if (s.version === 1) return !v && s.bots.every((e) => e.type < 7);
     if (!index(v.look.cls, classes.length) || typeof v.look.name !== "string" || !v.look.name.length || v.look.name.length > 18) return false;
     for (const [k, choices] of Object.entries(appearance)) if (!index(v.look[k], choices.length)) return false;
     if (![v.historySequence, v.serial, v.charge, v.combo, v.recoil, v.reload, v.classXP].every(Number.isFinite) || !v.buff || typeof v.buff !== "object") return false;
+    if (!v.equipment || typeof v.equipment !== "object" || !v.skill.every((n) => index(n, 4)) || !v.ammo.every((n) => index(n, 1e3))) return false;
     if (!values(v.cool, 4) || !values(v.skill, 4) || !values(v.ammo, 3) || !values(v.mastery, 20)) return false;
     for (const i of p.weapons) {
       const a = v.equipment[i];
@@ -4181,15 +4812,24 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     if (v.route && (!index(v.route.id, 3) || !Array.isArray(v.route.keys))) return false;
     if (![...v.fleet, ...v.towns, ...v.stations, ...v.gates, ...v.caches, ...v.fields, ...v.mines, ...v.route?.keys || []].every(point)) return false;
     if (v.towns.length !== 8 || v.towns.some((o) => !index(o.owner + 1, 5) || !Number.isFinite(o.hp + o.buildings)) || v.stations.length !== 5 || v.gates.length !== 3 || v.factions.length !== 4 || !values(v.market.stock, 6)) return false;
+    for (const [kind, group] of [["station", v.stations], ["town", v.towns], ["gate", v.gates]]) {
+      if (group.some((o, i) => o.id !== i || o.kind !== kind || typeof o.name !== "string")) return false;
+    }
+    if (v.caches.some((o) => o.kind !== "echo" || typeof o.name !== "string") || v.route?.keys.some((o) => o.kind !== "key" || typeof o.name !== "string")) return false;
+    if (s.bots.some((e) => e.faction != null && !index(e.faction, 4))) return false;
     return v.factions.every((f) => values(f.stock, 6) && Number.isFinite(f.rep + f.tech + f.units + f.turn) && Array.isArray(f.allies) && f.allies.every((i) => index(i, 4)));
   }
   function decode(raw) {
     try {
       if (!raw || raw.length > 5e6) return null;
-      const state = readSave({ getItem: () => raw });
+      const state = readSave({
+        getItem: () => raw
+      });
       if (!state || !valid(state)) return null;
       if (state.version === 1) {
-        operator(state, { name: "Legacy" });
+        operator(state, {
+          name: "Legacy"
+        });
         initialize(state);
       }
       return state;
@@ -4205,7 +4845,14 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       const result = [];
       for (let id = -1; id < 64; id++) {
         const s = load(id);
-        if (s) result.push({ id, name: s.v2.look.name, cls: classes[s.v2.look.cls][0], mode: s.mode, level: s.p.level, time: s.time });
+        if (s) result.push({
+          id,
+          name: s.v2.look.name,
+          cls: classes[s.v2.look.cls][0],
+          mode: s.mode,
+          level: s.p.level,
+          time: s.time
+        });
       }
       return result;
     }
@@ -4235,7 +4882,14 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   }
 
   // src/expansion-ui.js
-  var extra2 = { roster: "Characters", operator: "Operator", garage: "Motor pool", diplomacy: "Factions", journal: "Field journal", rail: "Underground rail" };
+  var extra2 = {
+    roster: "Characters",
+    operator: "Operator",
+    garage: "Motor pool",
+    diplomacy: "Factions",
+    journal: "Field journal",
+    rail: "Underground rail"
+  };
   var skillKeys = ["Z", "X", "L", "U"];
   var btn = (action2, t, disabled = false) => `<button class="btn" data-act="${action2}" ${disabled ? "disabled" : ""}>${t}</button>`;
   var row = (title, content) => `<div class="row"><span>${title}</span>${content}</div>`;
@@ -4250,12 +4904,20 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
  <label class="row">Call sign<input type="text" id="call" maxlength="18" value="Nova"></label>
  </section><section>${setup}</section></div>
  <details open><summary>Customize appearance</summary><div class="creator choices">${list(Object.entries(appearance), ([k, o]) => {
-      const labels = { skin: ["Honey", "Bronze", "Umber", "Ebony"], hairColor: ["Midnight", "Ice", "Ruby", "Gold"], eyes: ["Cyan", "Lime", "Ruby", "Amber"], theme: colors2.slice(0, 6) };
+      const labels = {
+        skin: ["Honey", "Bronze", "Umber", "Ebony"],
+        hairColor: ["Midnight", "Ice", "Ruby", "Gold"],
+        eyes: ["Cyan", "Lime", "Ruby", "Amber"],
+        theme: colors2.slice(0, 6)
+      };
       return select(k, k === "hairColor" ? "Hair color" : k, labels[k] || o);
     })}</div></details>`;
   }
   function readLook() {
-    const a = { cls: +$2("cls").value, name: $2("call").value };
+    const a = {
+      cls: +$2("cls").value,
+      name: $2("call").value
+    };
     for (const k of Object.keys(appearance)) a[k] = +$2(k).value;
     return a;
   }
@@ -4270,7 +4932,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
  <g transform="scale(${[1, 1.19, 0.85][a.body]} 1)"><path d="M-95 140L-82 76-26 49H26L82 76 95 140" fill="${metal}"/>
  ${list([-1, 1], (d) => `<g transform="scale(${d} 1)"><path d="M8 109L46 57 91 67 103 107 65 99 54 137H10Z" fill="#101b32"/><path d="M40 74L53 ${54 - a.armor * 7} 87 ${63 - a.armor * 6} 100 90 72 84 59 103Z" fill="${metal}"/>
  <path d="M19 116L49 84M62 64L85 71" stroke="currentColor" stroke-width="5"/>
- ${list(Array.from({ length: 1 + a.armor }), (_, i) => `<path d="M72 ${97 + i * 8}l27 6" stroke="#849eb3"/>`)}</g>`)}
+ ${list(Array.from({
+      length: 1 + a.armor
+    }), (_, i) => `<path d="M72 ${97 + i * 8}l27 6" stroke="#849eb3"/>`)}</g>`)}
  <path d="M-39 52L-21 32H21L39 52 11 98H-11Z" fill="#172136"/><path d="M-10 86L0 73 10 86 0 99Z" fill="currentColor"/></g>
  <path d="M-16 21V60L0 70 16 60V21" fill="${skin}"/>
  <g transform="scale(${[1, 0.91, 1.12][a.face]} 1)">
@@ -4291,7 +4955,34 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   function roster(items) {
     return `<p>Continue a character or import a JSON backup as a new slot. Legacy saves open as a separate Titan copy.</p>${list(items, (s) => row(`<strong>${s.name}</strong><br>Lv ${s.level} \xB7 ${s.cls} \xB7 ${s.mode} \xB7 ${Math.floor(s.time / 60)} min`, btn("slot:" + s.id, s.id === -1 ? "Copy 1.0" : "Play") + btn("export:" + s.id, "Export"))) || "<p>No saved characters on this device.</p>"}<div class="actions">${btn("new", "New character")}<label class="row">Import save<input type="file" id="import" accept=".json,application/json"></label></div>`;
   }
-  var bindings = { KeyW: "North", KeyA: "West", KeyS: "South", KeyD: "East", KeyE: "Interact", KeyR: "Reload", KeyQ: "Orbital", KeyH: "Medkit", KeyF: "Cell", KeyV: "Board", KeyN: "Mine", KeyY: "Execute", KeyG: "Charge", KeyZ: "Ability 1", KeyX: "Ability 2", KeyL: "Ability 3", KeyU: "Ultimate", KeyI: "Arsenal", KeyC: "Craft", KeyB: "Build", KeyT: "Research", KeyJ: "Missions", KeyM: "Map", KeyK: "Operator", KeyP: "Factions", KeyO: "Garage" };
+  var bindings = {
+    KeyW: "North",
+    KeyA: "West",
+    KeyS: "South",
+    KeyD: "East",
+    KeyE: "Interact",
+    KeyR: "Reload",
+    KeyQ: "Orbital",
+    KeyH: "Medkit",
+    KeyF: "Cell",
+    KeyV: "Board",
+    KeyN: "Mine",
+    KeyY: "Execute",
+    KeyG: "Charge",
+    KeyZ: "Ability 1",
+    KeyX: "Ability 2",
+    KeyL: "Ability 3",
+    KeyU: "Ultimate",
+    KeyI: "Arsenal",
+    KeyC: "Craft",
+    KeyB: "Build",
+    KeyT: "Research",
+    KeyJ: "Missions",
+    KeyM: "Map",
+    KeyK: "Operator",
+    KeyP: "Factions",
+    KeyO: "Garage"
+  };
   function preferences(s) {
     return `<label class="row">Interface volume<input data-option="ui" type="range" min="0" max="100" value="${s.ui}"></label>
  ${select("quality", "Graphics", ["Performance", "Balanced", "Ultra"], s.quality)}
@@ -4300,7 +4991,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   }
   var links = () => `<div class="actions links">${list([["operator", "K \xB7 Skills"], ["garage", "O \xB7 Garage"], ["diplomacy", "P \xB7 Factions"], ["journal", "Journal"]], ([k, title]) => btn(k, title))}</div>`;
   function workshop(s) {
-    const { p, v2: v } = s, i = p.weapon, a = gear(s, i);
+    const {
+      p,
+      v2: v
+    } = s, i = p.weapon, a = gear(s, i);
     return `<hr><h3>${weapons[i][0]} \xB7 Mk ${a.rank} \xB7 ${attachment[a.mod]}</h3>
  <p>${Math.ceil(a.durability)}% condition \xB7 +${a.power}% power / +${a.spread}% scatter \xB7 Mastery ${v.mastery[i]} shots</p>
  <div class="actions">${btn("fix", "Repair \xB7 5 metal", a.durability >= 100)}${btn("rank", "Upgrade \xB7 12 metal / 4 energy / 2 crystals", a.rank >= 4)}</div>
@@ -4321,7 +5015,12 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
  <div class="grid">${list(all, (o, i) => btn("track:" + i, (o.name || chassis[o.type][0]) + " \xB7 " + Math.round(dist(o, s.p) / 10) + " m"))}</div>`;
   }
   function extraPanel(id, g, b) {
-    const { s } = g, { p, v2: v } = s;
+    const {
+      s
+    } = g, {
+      p,
+      v2: v
+    } = s;
     if (id === "operator") {
       const c2 = classes[v.look.cls], points = p.level + Math.floor(v.classXP / 100) - v.skill.reduce((a, b2) => a + b2, 0);
       return `<div class="creator"><section id="preview">${portrait(v.look)}<h3>${v.look.name} \xB7 ${c2[0]}</h3>
@@ -4349,13 +5048,14 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     if (id === "rail") return `<p>Activate each station in person. Dismount before travelling.</p>${list(v.stations, (o, i) => row(o.name, btn("travel:" + i, b === o ? "Here" : v.activated.includes(i) ? "Travel" : "Locked", o === b || v.ride !== -1 || !v.activated.includes(i))))}`;
     if (id === "trade") {
       const house = b.owner ?? -1, h = houses[house], f = v.factions[house] || v.market, trade = (a, i, t) => btn("exchange:" + i + ":" + a + ":" + (v.historySequence + 1), t);
-      return `<h3>${h ? h[1] + " \xB7 " + h[0] : "Mira \xB7 Relay broker"}</h3><p>${h ? h[6] : "I can make a medkit while you wait."}</p>
+      return `<h3>${h ? h[1] + " \xB7 " + h[0] : "Mira \xB7 Relay broker"}</h3><p>${h ? h[6] : "I can build to order while you wait."}</p>
  <p>Your metal ${s.stock[0]} \xB7 Broker metal ${f.stock[0]}</p>
  ${list(goods.slice(1), (n, k) => {
         const i = k + 1;
         return row(n + " \xD7" + s.stock[i] + " \xB7 Stock " + f.stock[i], trade("buy", i, "Buy " + quote(g, i, true, house)) + trade("sell", i, "Sell " + quote(g, i, false, house)));
       })}
- ${row("Commission medkit", trade("commission", 0, "12 metal"))}<hr><h3>Equipment</h3>
+ <hr><h3>Workshop orders</h3><p>Pay in metal. The broker supplies materials from the stock above.</p>
+ ${list(commissions, (i) => row(recipes[i][0], trade("commission", i, commissionPrice(g, i, house) + " metal")))}<hr><h3>Equipment</h3>
  ${list(weapons.slice(5), (w, k) => {
         const i = k + 5, own = p.weapons.includes(i), cost2 = 26 + tiers.indexOf(w[4]) * 14;
         return row(w[0] + " \xB7 " + w[4], trade(own ? "vend" : "purchase", i, own ? "Sell " + cost2 / 2 : "Buy " + cost2));
@@ -4561,7 +5261,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   function settingsMenu(settings2) {
     return preferences(settings2) + [["music", "Music volume"], ["sfx", "Effects volume"], ["mute", "Mute all audio"], ["motion", "Camera shake and motion"], ["contrast", "High contrast HUD"], ["tutorial", "Contextual hints"], ["debug", "Performance monitor"]].map(([id, name], i) => `<label class="row">${name}<input data-option="${id}" ${i < 2 ? 'type="range" min="0" max="100" value="' + settings2[id] + '"' : 'type="checkbox" ' + (settings2[id] ? "checked" : "")}></label>`).join("") + '<div class="actions">' + btn2("full", "Fullscreen") + btn2("close", "Done", "primary") + "</div>";
   }
-  function newMenu(saved2) {
+  function newMenu() {
     return `<span class="label">Earth &nbsp; // &nbsp; 2189</span><p>Machines have taken the cities. Salvage the ruins, fortify your settlement and reclaim the network.</p>
  <label class="row">Operation<select id="mode"><option value="campaign">Campaign</option><option value="survival">Survival \xB7 10 min</option></select></label>
  <label class="row">Difficulty<select id="difficulty"><option value="0">Explorer</option><option selected value="1">Commander</option><option value="2">Veteran</option></select></label>
@@ -4592,11 +5292,6 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
         return `<div class="label">Seed &nbsp; ${escape(s.seed)} \xB7 ${clock(s.time)}</div><p>${["Explorer", "Commander", "Veteran"][s.difficulty]} &nbsp; / &nbsp; ${s.mode} \xB7 Autosave every 30 seconds</p>` + [["close", "Resume"], ["save", "Save game"], ["settings", "Settings"], ["manual", "Field manual"], ["quit", "Save and return to title"]].map(([a, t], i) => btn2(a, t, "wide " + (!i ? "primary" : ""))).join("");
       case "rescue":
         return `<span class="label">Mira \xB7 Systems engineer</span><p>\u201CI thought I was the last one. Take my override key. Once your research uplink is live, you can wake ARCHON at the northern Spire. Dodge between its volleys and save your EMP for the reinforcements.\u201D</p>${btn2("close", "Return to field", "wide primary")}`;
-      case "trade":
-        return `<span class="label">Rook \xB7 Salvage broker</span><p>\u201CMetal buys anything down here. I reset my prices every hundred seconds.\u201D</p>` + goods.slice(1).map((name, j) => {
-          const i = j + 1, price = [0, 2, 3, 2, 2, 10][i] + Math.floor(s.time / 100) % 2;
-          return `<div class="row"><span>${icon(icons[i])} ${name} \xD7${s.stock[i]}</span>${btn2("buy:" + i, "Buy \u2212" + price, "", s.stock[0] < price || s.stock[i] >= g.cap)}${btn2("sell:" + i, "Sell +" + Math.max(1, price - 1), "", !s.stock[i] || s.stock[0] + Math.max(1, price - 1) > g.cap)}</div>`;
-        }).join("") + `<p>Metal available &nbsp; ${s.stock[0]} / ${g.cap}</p>`;
       case "manage":
         return `<h3>${buildings[b.type][0]} \xB7 Level ${b.level}</h3><p>${buildings[b.type][4]}</p>
  <div class="row">Integrity <strong>${Math.ceil(b.hp)} / ${b.max}</strong></div>
@@ -4641,7 +5336,7 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
   function panel(id, g, b, settings2, saved2, refresh2 = false) {
     const modal = $3("overlay"), scroll = refresh2 ? modal.querySelector(".content")?.scrollTop : 0;
     const title = tabs[id]?.[0] || label[id] || extra2[id];
-    const inner = id === "settings" ? settingsMenu(settings2) : id === "new" ? createForm(newMenu(false)) : id === "roster" ? roster(b) : id === "manual" ? manual() : extra2[id] || id === "trade" ? extraPanel(id, g, b) : localMenu(id, g, b);
+    const inner = id === "settings" ? settingsMenu(settings2) : id === "new" ? createForm(newMenu()) : id === "roster" ? roster(b) : id === "manual" ? manual() : extra2[id] || id === "trade" ? extraPanel(id, g, b) : localMenu(id, g, b);
     modal.innerHTML = `<div class="panel ${tabs[id] || extra2[id] || ["manual", "trade", "new"].includes(id) ? "" : "narrow"}" role="dialog" aria-label="${title}">
  <div class="title"><h2>${title}</h2>${id === "death" ? "" : square("close", "Close", "close")}</div>
  ${tabs[id] ? '<div class="tabs">' + Object.entries(tabs).map(([k, [name, letter]]) => btn2(k, letter + " \xB7 " + name, k === id ? "active" : "")).join("") + '</div><div class="stock" style="position:static;transform:none;padding:10px">' + counts(g.s) + "</div>" : ""}
@@ -4905,7 +5600,9 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     }
     if (id === "export") {
       const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([db.export(i)], { type: "application/json" }));
+      link.href = URL.createObjectURL(new Blob([db.export(i)], {
+        type: "application/json"
+      }));
       link.download = "NeonGenesis-" + (i + 1) + ".json";
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 5e3);
@@ -4930,7 +5627,10 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
       case "track": {
         const o = [sites[1], ...markers(v), ...v.fleet][i];
         if (o) {
-          game.s.mark = { x: o.x, y: o.y };
+          game.s.mark = {
+            x: o.x,
+            y: o.y
+          };
           notify("Waypoint set");
           show();
         }
@@ -5126,7 +5826,11 @@ summary{padding:15px 0;color:var(--c);cursor:pointer;letter-spacing:.06em;text-t
     }
     if (!game || ev.repeat) return;
     if (screen && !tabs[screen] && !extra2[screen]) return;
-    const page = { KeyK: "operator", KeyP: "diplomacy", KeyO: "garage" }[k];
+    const page = {
+      KeyK: "operator",
+      KeyP: "diplomacy",
+      KeyO: "garage"
+    }[k];
     if (page) {
       show(page === screen ? "" : page);
       return;

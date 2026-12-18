@@ -66,13 +66,19 @@ test('packaged game boots, navigates, saves and continues in a DOM', async () =>
     click('manual');
     click('close');
     click('mute');
-    click('arena');click('net:practice');advance(100);assert.ok(el('matchTop').textContent.includes('Duel'));click('net:exit');
+    click('arena');
+    click('net:practice');
+    advance(100);
+    assert.ok(el('matchTop').textContent.includes('Duel'));
+    click('net:exit');
     click('new');
-    el('cls').value='0'
-    el('call').value='Atlas'
-    el('helmet').value='2'
-    el('helmet').dispatchEvent(new w.Event('input',{bubbles:true}))
-    assert.ok(el('preview').querySelector('svg'))
+    el('cls').value = '0';
+    el('call').value = 'Atlas';
+    el('helmet').value = '2';
+    el('helmet').dispatchEvent(new w.Event('input', {
+      bubbles: true
+    }));
+    assert.ok(el('preview').querySelector('svg'));
     el('seed').value = 'test';
     click('start');
     advance(8);
@@ -133,42 +139,79 @@ test('packaged game boots, navigates, saves and continues in a DOM', async () =>
     click('save');
     assert.equal(save().p.x, saved.p.x);
     assert.equal(save().base.length, 2);
-    assert.equal(save().metrics.nodes, 1)
-    assert.equal(save().v2.look.helmet,2)
-    click('close')
-    press('KeyK')
-    assert.match(el('overlay').textContent,/Atlas/)
-    click('train:0')
-    click('diplomacy');assert.match(el('overlay').textContent,/Machine Collective/)
-    click('journal');assert.match(el('overlay').textContent,/Achievements/)
-    click('garage');assert.match(el('overlay').textContent,/Cybercycle/)
-    press('Escape');press('Escape');click('quit')
-    click('roster');assert.match(el('overlay').textContent,/Atlas/)
-    click('new');el('call').value='Iris'
-    el('cls').value='1'
-    el('cls').dispatchEvent(new w.Event('input',{bubbles:true}))
-    assert.match(el('preview').textContent,/Phantom/)
-    click('start');advance(2)
-    press('KeyO');click('order:0');click('board:0');press('Escape')
-    advance(9);press('Escape');click('quit')
-    assert.equal(save().v2.look.name,'Atlas')
-    assert.equal(JSON.parse(w.localStorage.getItem(SAVE+'.1')).v2.ride,0)
-    click('roster');click('slot:0');advance(1)
-    press('Escape');click('quit')
-    assert.equal(save().v2.skill[0],1)
-    for(const mode of ['team','royale','coop']){
-     click('arena');el('rules').value=mode;click('net:practice');advance(260);click('net:exit')
+    assert.equal(save().metrics.nodes, 1);
+    assert.equal(save().v2.look.helmet, 2);
+    click('close');
+    press('KeyK');
+    assert.match(el('overlay').textContent, /Atlas/);
+    click('train:0');
+    click('diplomacy');
+    assert.match(el('overlay').textContent, /Machine Collective/);
+    click('journal');
+    assert.match(el('overlay').textContent, /Achievements/);
+    click('garage');
+    assert.match(el('overlay').textContent, /Cybercycle/);
+    press('Escape');
+    press('Escape');
+    click('quit');
+    click('roster');
+    assert.match(el('overlay').textContent, /Atlas/);
+    click('new');
+    el('call').value = 'Iris';
+    el('cls').value = '1';
+    el('cls').dispatchEvent(new w.Event('input', {
+      bubbles: true
+    }));
+    assert.match(el('preview').textContent, /Phantom/);
+    click('start');
+    advance(2);
+    press('KeyO');
+    click('order:0');
+    click('board:0');
+    press('Escape');
+    advance(9);
+    press('Escape');
+    click('quit');
+    assert.equal(save().v2.look.name, 'Atlas');
+    assert.equal(JSON.parse(w.localStorage.getItem(SAVE + '.1')).v2.ride, 0);
+    click('roster');
+    click('slot:0');
+    advance(1);
+    press('Escape');
+    click('quit');
+    assert.equal(save().v2.skill[0], 1);
+    // Exercise the JSON download and file input without needing OS picker dialogs.
+    click('roster');
+    const original=w.localStorage.getItem(SAVE);
+    let download;
+    w.HTMLAnchorElement.prototype.click=function(){download=this.href};
+    click('export:0');
+    const exported=await (await fetch(download)).text();
+    assert.equal(exported,original);
+    const picker=el('import');
+    Object.defineProperty(picker,'files',{value:[new w.File([exported],'slot.json',{type:'application/json'})]});
+    picker.dispatchEvent(new w.Event('change',{bubbles:true}));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(JSON.parse(w.localStorage.getItem(SAVE+'.2')).v2.look.name,'Atlas');
+    assert.equal(w.localStorage.getItem(SAVE),original);
+    press('Escape');click('quit');
+    for (const mode of ['team', 'royale', 'coop']) {
+      click('arena');
+      el('rules').value = mode;
+      click('net:practice');
+      advance(260);
+      click('net:exit');
     }
   } finally {
     await w.happyDOM.abort();
     w.close();
   }
 });
-test('portable edition embeds the tested JS and local assets',()=>{
- const html=readFileSync('NeonGenesis.html','utf8')
- assert.ok(html.includes('<script>'+readFileSync('game.js','utf8')+'</script>'))
- for(const name of ['mark.svg','frontier.png','geist.woff2']){
-  assert.ok(html.includes(readFileSync('assets/'+name).toString('base64')))
- }
- assert.ok(!html.includes('assets/'))
-})
+test('portable edition embeds the tested JS and local assets', () => {
+  const html = readFileSync('NeonGenesis.html', 'utf8');
+  assert.ok(html.includes('<script>' + readFileSync('game.js', 'utf8') + '</script>'));
+  for (const name of ['mark.svg', 'frontier.png', 'geist.woff2']) {
+    assert.ok(html.includes(readFileSync('assets/' + name).toString('base64')));
+  }
+  assert.ok(!html.includes('assets/'));
+});

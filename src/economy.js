@@ -1,5 +1,5 @@
 import { goods, buildings, tech, researchCost, recipes, weapons, sites } from './data.js';
-import {classes,buff,gear} from './operators.js'
+import { classes, buff, gear } from './operators.js';
 import { dist, snap } from './world.js';
 export const structure = (type, x, y) => ({
   kind: 'building',
@@ -72,13 +72,13 @@ export const economy = {
     }
     this.power = power;
     this.demand = demand;
-    const stats=classes[s.v2?.look.cls]
-    this.drones = Math.min(drones+(s.v2?.look.cls===2?1:0)+(buff(s,'drones')?2:0), 6);
+    const stats = classes[s.v2?.look.cls];
+    this.drones = Math.min(drones + (s.v2?.look.cls === 2 ? 1 : 0) + (buff(s, 'drones') ? 2 : 0), 6);
     this.cap = 120 + storage * 100;
     this.pack = 10 + storage * 4;
-    p.maxHp = (stats?.[2]??110) + 10 * (p.level - 1) + 20 * p.armor;
-    p.maxShield = (stats?.[3]??50) + 40 * this.has(5) + 30 * p.coil;
-    p.maxEnergy = (stats?.[4]??100) + 40 * this.has(16);
+    p.maxHp = (stats?.[2] ?? 110) + 10 * (p.level - 1) + 20 * p.armor;
+    p.maxShield = (stats?.[3] ?? 50) + 40 * this.has(5) + 30 * p.coil;
+    p.maxEnergy = (stats?.[4] ?? 100) + 40 * this.has(16);
   },
   produce() {
     const {
@@ -112,9 +112,10 @@ export const economy = {
         y
       };
     if (!buildings[i] || !Number.isFinite(x + y) || snap(x) !== x || snap(y) !== y || dist(loc, s.p) > 410) return 'Build within 410 units';
+    if (s.v2?.fleet.some(f=>dist(f,loc)<70)) return 'Move vehicle clear of site';
     if (!i && s.base.some(b => !b.type)) return 'Only one command center';
     if (Math.max(Math.abs(x - s.p.x), Math.abs(y - s.p.y)) < 46 || s.bots.some(e => dist(loc, e) < 36 + e.r) || world.collision(x, y, 30)) return 'Site occupied';
-    if(s.v2&&([...s.v2.towns,...s.v2.caches,...s.v2.stations].some(o=>dist(o,loc)<85)||s.v2.gates.some(o=>dist(o,loc)<550)))return 'Protected site'
+    if (s.v2 && ([...s.v2.towns, ...s.v2.caches, ...s.v2.stations].some(o => dist(o, loc) < 85) || s.v2.gates.some(o => dist(o, loc) < 550))) return 'Protected site';
     if (s.relays.some(o => dist(o, loc) < 80) || sites.some((b, k) => k && dist(loc, b) < 85) || world.near.some(o => !o.solid && dist(o, loc) < 48)) return 'Protected site';
     if (s.base.length >= 100) return 'Settlement at capacity';
     if (!this.can(this.cost(i))) return 'Insufficient resources';
@@ -187,7 +188,8 @@ export const economy = {
     const id = recipes[i][3],
       p = this.s.p;
     if (typeof id === 'number') {
-      p.weapons.push(id);if(this.s.v2)gear(this.s,id);
+      p.weapons.push(id);
+      if (this.s.v2) gear(this.s, id);
       p.weapon = id;
     } else if (id === 'alloy') this.give([22], true);else p[id]++;
     this.grid();
@@ -205,7 +207,7 @@ export const economy = {
       return;
     }
     p[id]--;
-    p[stat] = Math.min(max, p[stat] + (med ? (this.s.v2?.look.cls===4?80:50) : 65));
+    p[stat] = Math.min(max, p[stat] + (med ? this.s.v2?.look.cls === 4 ? 80 : 50 : 65));
     this.sound('pickup');
   },
   equip(id) {

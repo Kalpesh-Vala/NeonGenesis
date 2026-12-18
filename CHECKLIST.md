@@ -1,23 +1,16 @@
-# Neon Genesis implementation checklist
-Source: prompt.md (read in full, original preserved). Numbers refer to acceptance criteria.
+# Rise of the Factions · Release checklist
 
-- [x] Review project brief, choose Canvas 2D, seeded chunks, fixed steps, local saves, browser audio.
-- [x] 1, 14. Animated title, campaign configuration, settings, help, responsive menus.
-- [x] 2, 3. Regions, fog, obstacles, hazards, discoveries, interaction, navigation and map.
-- [x] 3, 4, 10. Commander, weapons, effects, enemy states, pathfinding, boss phases.
-- [x] 5–7. Economy, inventory, crafting, construction, power, upgrades and research.
-- [x] 8, 9, 12. Campaign, optional contracts, raids, events, difficulty and endings.
-- [x] 11. Save, continue, validation, death, respawn.
-- [x] 13, 15. Sound, visual polish, debug, performance and reliability tests.
-- [x] Launch documentation, limitations and verification report.
+- [x] Read prompt.md, UPGRADE_V2.md and the existing documentation, inspect the code, establish a 15-test baseline and verify the stable release.
+- [x] Work on a separate linked development branch and preserve the 1.0 saves and game files.
+- [x] Fix Steel Reserve and retain campaign and survival regression tests.
+- [x] Implement operator creation, slots, migration, skills, weapon systems and progression.
+- [x] Connect faction strategy, trade, vehicles, fast travel, lore and three expeditions to live gameplay.
+- [x] Implement four multiplayer modes, explicit offline practice, room discovery, reconnect, authority and server records.
+- [x] Add rendering, audio, UI, diagnostics and performance improvements.
+- [x] Run clean installation, build the standalone and browser files and pass 37 Node tests.
+- [x] Record measured 100, 250 and 500 active simulation runs in SUMMARY.md.
+- [x] Add optional browser automation and instructions for localhost, LAN and public hosting.
+- [ ] Run Playwright on a machine with Chromium and TCP access. Verify reload, actual fullscreen, desktop layouts, two browser clients and the WebSocket upgrade.
+- [ ] Check real file import and export, sound balance, input latency, graphics performance, LAN reconnection and public-server capacity.
 
-## Verification
-
-- [x] Complete the campaign with ordinary controls and resources, both boss transitions, raid defense, reboot and post-victory play.
-- [x] Simulate a full ten-minute survival run and test the secondary boss.
-- [x] Run the packaged script in Happy DOM, exercise menu input, validate persistence and verify portable assets.
-- [x] Test mechanics, bounded projectile and particle pools, grid damage, progression, audio scheduling and invalid input.
-- [x] Inspect the vector wordmark and selected Canvas scenes using local raster graphics libraries.
-- [ ] Graphical browser validation of CSS, audio playback, fullscreen, reload and frame rate remains unavailable in this sandbox. See README.md.
-
-The Node suite passed all 15 tests. The original prompt.md is unchanged.
+See [V2_IMPLEMENTATION_STATUS.md](V2_IMPLEMENTATION_STATUS.md) for individual requirement IDs, evidence and limits. Production publication is separate from this development build.

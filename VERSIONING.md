@@ -5,7 +5,7 @@ The annotated tag **v1.0.0** captures the playable game before additional featur
 | Location | Branch or tag | Purpose |
 | --- | --- | --- |
 | Project root | `main` | Stable game. Open `NeonGenesis.html` here to play the baseline. |
-| `development/` | `develop` | Separate working files for new features and testing. |
+| `development/` | `feature/rise-of-the-factions` | Separate working files for new features and testing. |
 | `v1.0.0` | Annotated tag | Original snapshot, including the horizontal shortcut fix. |
 | `NeonGenesis-v1.0.0.bundle` | Portable Git backup | Contains the baseline, both branches and versioning notes as of setup. |
 
@@ -23,7 +23,7 @@ git switch -c feature/new-district
 
 Make edits in that folder. Rebuild with `npm run build` after editing the JavaScript modules. For CSS or asset changes alone, use `npm run pack`. Run `npm test`, review the diff, and commit the intended source, tests and updated game builds together. Merge the tested feature into `develop`. Promote it to `main` only when ready for release.
 
-Use a different port for development, such as `node server.js 3001` alongside a stable game served on port 3000. Serving both at the same browser origin can overwrite the single save slot. Git does not back up browser saves.
+Use a different port for development, such as `node server.js 3001` alongside a stable game served on port 3000. 2.0 writes separate character slots. It reads the 1.0 key only to make a copy. Git does not back up browser saves or the online SQLite file.
 
 ## Recover the original game
 
