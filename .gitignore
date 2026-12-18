@@ -1,1 +1,17 @@
 node_modules/
+
+# Local Git metadata, linked checkout and portable backups
+/.neon-git/
+/development/
+*.bundle
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.aws/
+.codex/
+.agents/
+*.pem
+*.key
+*.log
