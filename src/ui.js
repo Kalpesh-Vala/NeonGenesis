@@ -50,7 +50,7 @@ export function home(saved, settings) {
   $('home').hidden = false;
   $('hud').hidden = true;
   $('overlay').hidden = true;
-  $('menu').innerHTML = [['new', 'New game', 'play'], ['continue', 'Continue', 'resume'], ['settings', 'Settings', 'settings'], ['manual', 'Field manual', 'book']].map(([k, t, img]) => {
+  $('menu').innerHTML = [['new', 'New game', 'play'], ['continue', 'Continue', 'resume'], ['arena','Multiplayer','aim'], ['settings', 'Settings', 'settings'], ['manual', 'Field manual', 'book']].map(([k, t, img]) => {
     const lock = k === 'continue' && !saved;
     return `<button data-act="${k}" ${lock ? 'disabled title="No saved campaign"' : ''} class="${k === (saved ? 'continue' : 'new') ? 'chosen' : ''}">${icon(img)}${t}${lock ? icon('lock', 'lock') : icon('arrow', 'arrows')}</button>`;
   }).join('');

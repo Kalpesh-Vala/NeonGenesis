@@ -38,6 +38,12 @@ export const economy = {
     if (!quiet) this.notify(gain.join('   ·   ') || 'Storage full');
     return gain.length > 0;
   },
+  collect(items, quiet = false) {
+    const before = this.s.stock[0];
+    const accepted = this.give(items, quiet);
+    this.s.metrics.metal += this.s.stock[0] - before;
+    return accepted;
+  },
   grid() {
     const {
         s

@@ -249,9 +249,7 @@ export class Game {
     }
     if (o.kind === 'node') {
       const list = [[17, 0, 0, 3], [4, 14, 1, 1], [5, 0, 7, 1], [8, 3, 0, 8], [5, 0, 0, 1, 9], [3, 0, 2, 2, 0, 2]][o.type];
-      const before = s.stock[0];
-      if (!this.give(list)) return;
-      s.metrics.metal += s.stock[0] - before;
+      if (!this.collect(list)) return;
       s.mined[o.id] = s.time + 92;
       s.metrics.nodes++;
       this.xp(12);
@@ -279,7 +277,7 @@ export class Game {
     } else if (o.type === 'secret') {
       s.found['done' + o.name] = true;
       s.metrics.secrets++;
-      this.give([30, 20, 10, 12, 8, 5]);
+      this.collect([30, 20, 10, 12, 8, 5]);
       this.xp(90);
     } else if (o.kind === 'relay') {
       if (s.bots.some(e => dist(o, e) < 240)) {
@@ -293,7 +291,7 @@ export class Game {
       this.notify('Sector reclaimed');
     } else if (o.kind === 'drop') {
       s.event = null;
-      this.give([26, 18, 5, 6, 5, 2]);
+      this.collect([26, 18, 5, 6, 5, 2]);
       this.xp(24);
     }
     this.burst(o.x, o.y, '#47edff', 14);

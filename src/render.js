@@ -679,3 +679,64 @@ export class Renderer {
     }
   }
 }
+
+// Render snapshots in a common world coordinate system. The local avatar
+// follows predicted input while remote bodies blend across a single host tick.
+const tiles=new Map()
+export function drawArena(view,s,previous,predicted,focus,walls,mouse,alpha){
+ const {w,h,dpr}=view,scale=Math.max(.68,Math.min(w/1370,h/900))
+ const cx=clamp(focus.x,-Math.max(0,810-w/(2*scale)),Math.max(0,810-w/(2*scale)))
+ const cy=clamp(focus.y,-Math.max(0,570-h/(2*scale)),Math.max(0,570-h/(2*scale)))
+ const aim=Math.atan2(mouse.y-h/2+(cy-predicted.y)*scale,mouse.x-w/2+(cx-predicted.x)*scale)
+ const accent=[C,G,'#b478ff'][s.map]
+ c=view.canvas.getContext('2d');time=s.tick/25
+ c.setTransform(dpr,0,0,dpr,0,0)
+ rect(0,0,w,h,'#030815')
+ local(w/2,h/2);c.scale(scale,scale);c.translate(-cx,-cy)
+ for(let j=-2;j<=1;j++)for(let i=-2;i<=1;i++){
+  const k=i*10+j
+  if(!tiles.has(k))tiles.set(k,floor({cx:i,cy:j,seed:hashArena(i,j)}))
+  c.drawImage(tiles.get(k),i*512-32,j*512-32,512.4,512.4)
+ }
+ plate(0,0,1600,1110,15,'#05112945',accent,4)
+ for(const x of [-1,1])for(const y of [-1,1]){
+  glow(x*755,y*490,228,accent,.29)
+  for(let n=0;n<5;n++)rect(x*(700+n*13),y*510,7,16,accent)
+ }
+ for(const b of walls){
+  plate(b.x,b.y+7,b.w+4,b.h+8,9,ink)
+  plate(b.x,b.y,b.w,b.h,8,'#254057',accent,2)
+  plate(b.x,b.y,b.w-13,b.h-13,4,'#10182a','#547285')
+  local(b.x,b.y,b.w>b.h?0:Math.PI/2)
+  for(let j=-48;j<=48;j+=12)path([j-6,8,j+4,-8],null,accent+'88',4)
+  c.restore()
+ }
+ if(s.mode==='royale'){
+  ring(0,0,s.zone,null,C,4)
+  if(Math.hypot(focus.x,focus.y)>s.zone)rect(-860,-600,1720,1200,'#ff183637')
+  for(const x of [-380,380]){ring(x,0,70,'#caff4138','#eaff43');text('☢',x,0,G,32)}
+  for(const q of s.loot){local(q.x,q.y);node({type:q.boost?2:4});c.restore()}
+ }
+ if(s.mode==='coop'){
+  local(0,0);building({type:0,powered:true});c.restore()
+  for(const t of s.towers){local(t.x,t.y);building({type:5,powered:true});c.restore()}
+  for(const f of s.foes)enemy({...f,type:f.boss?5:0,r:f.boss?37:17,angle:Math.atan2(-f.y,-f.x)})
+ }
+ for(const p of s.players){
+  let a={...p,walk:time*9,weapon:0}
+  const old=previous?.players.find(q=>q.id===p.id)
+  if(p.id===predicted.id)Object.assign(a,{x:predicted.x,y:predicted.y,angle:aim})
+  else if(old&&dist(old,p)<100){a.x=old.x+(p.x-old.x)*alpha;a.y=old.y+(p.y-old.y)*alpha}
+  const col=p.team===predicted.team?C:P
+  if(p.hp<=0){if(s.mode==='coop'&&!p.left)text('✚ '+p.name,p.x,p.y,G,16);continue}
+  ring(a.x,a.y,25,'#0006158a',col,2)
+  character(a)
+  rect(a.x-25,a.y-35,50,4,ink);rect(a.x-25,a.y-35,50*p.hp/150,4,col)
+  text((p.id===predicted.id?'▸ ':'')+p.name,a.x,a.y-47,col,15)
+ }
+ for(const b of s.shots){const col=b.team===predicted.team?C:P;ring(b.x,b.y,5,'#fff',col,2);glow(b.x,b.y,19,col)}
+ c.restore()
+ ring(mouse.x,mouse.y,10,null,'#fff',1.5);ring(mouse.x,mouse.y,2,C)
+ return aim
+}
+function hashArena(i,j){return 8921+i*512+j*7427}

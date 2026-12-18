@@ -285,7 +285,7 @@ export const combat = {
       const o = s.loot[i],
         d = dist(o, p);
       if (d < 60) {
-        this.give(o.items, true);
+        this.collect(o.items, true);
         this.sound('pickup');
         s.loot.splice(i, 1);
       } else if (s.time > o.end) s.loot.splice(i, 1);else if (d < 145) {
@@ -430,7 +430,7 @@ export const combat = {
         s.broken[block.id] = true;
         world.blocks.delete(block.id);
         this.explode(block, 45, '#ff9537');
-        this.give([6, 0, 0, 2, 2], true);
+        this.collect([6, 0, 0, 2, 2], true);
       }
       if (!stop && b.hostile && dist(s.p, b) < 19) {
         this.hurt(b.n);

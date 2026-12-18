@@ -1,3 +1,4 @@
+import { ArenaClient } from './multiplayer.js';
 import { Game, initial, readSave } from './game.js';
 import { Renderer } from './render.js';
 import { snap, clamp, EDGE } from './world.js';
@@ -38,6 +39,10 @@ const input = {
   attack: false,
   dodge: false
 };
+const arena=new ArenaClient(view,settings,audio,notify,()=>{
+ arena.online=false
+ clear();show();home(saved,settings)
+})
 function configure() {
   document.body.classList.toggle('no-motion', !settings.motion);
   document.body.classList.toggle('contrast', settings.contrast);
@@ -115,6 +120,8 @@ function action(act) {
     i = Number(val);
   audio.start();
   audio.play('ui');
+  if(id==='arena'){clear();arena.open();return}
+  if(id==='net'){arena.action(act);return}
   if (id === 'close') {
     back();
     return;
@@ -243,6 +250,12 @@ $('menu').addEventListener('pointerover', ev => choose(ev.target.closest('button
 $('menu').addEventListener('focusin', ev => choose(ev.target.closest('button')));
 window.addEventListener('keydown', ev => {
   const k = ev.code;
+  if(arena.active){
+    if(k==='Escape'){ev.preventDefault();arena.stop()}
+    else if(k==='F3'){ev.preventDefault();settings.debug=!settings.debug;configure()}
+    else if(arena.state)keys.add(k)
+    return
+  }
   if (k === 'Escape') {
     ev.preventDefault();
     if (!ev.repeat) back();
@@ -293,10 +306,11 @@ window.addEventListener('pointermove', e => {
   mouse.x = e.clientX;
   mouse.y = e.clientY;
 });
-window.addEventListener('pointerup', () => input.attack = false);
+window.addEventListener('pointerup', () => {input.attack = false;arena.fire=false});
 window.addEventListener('pointercancel', clear);
 $('world').addEventListener('contextmenu', e => e.preventDefault());
 $('world').addEventListener('pointerdown', e => {
+  if(arena.active&&arena.state){arena.fire=e.button===0;mouse.x=e.clientX;mouse.y=e.clientY;return}
   if (!game || screen) return;
   e.preventDefault();
   audio.start();
@@ -320,6 +334,7 @@ window.addEventListener('resize', () => {
   if (game) render(1);
 });
 window.addEventListener('blur', () => {
+  arena.fire=false;
   clear();
   if (game && !screen) show('pause');
 });
@@ -344,8 +359,9 @@ let prev = 0,
 function frame(t) {
   const dt = clamp((t - prev) / 1000, 0, .1);
   prev = t;
-  audio.tick(!!game && !screen);
-  if (game && !screen) {
+  audio.tick(!!arena.state||!!game && !screen);
+  if(arena.active){fps+=((1/Math.max(.001,dt))-fps)*.06;arena.update(dt,keys,mouse,fps)}
+  else if (game && !screen) {
     fps += (1 / Math.max(.001, dt) - fps) * .06;
     acc += dt;
     hudWait -= dt;

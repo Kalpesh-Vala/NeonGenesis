@@ -66,6 +66,7 @@ test('packaged game boots, navigates, saves and continues in a DOM', async () =>
     click('manual');
     click('close');
     click('mute');
+    click('arena');click('net:practice');advance(100);assert.ok(el('matchTop').textContent.includes('Duel'));click('net:exit');
     click('new');
     el('seed').value = 'test';
     click('start');

@@ -125,3 +125,18 @@ button.card:hover:enabled{border-color:var(--c);background:#10364b}
 .landing{width:85vw;top:55%}.sky{background-position:78% center}h1 span{font-size:2.68vw}nav{width:81%;margin-top:6vh}.landing button{height:6.5vh}
 }
 @media(max-height:570px){nav{margin-top:4vh;width:max(72%,205px)}.landing button{height:8vh;font-size:12px}.utility{top:10px}.landing{width:min(43vw,85vh)}footer{bottom:2vh}#hud>*{zoom:.68}}
+
+/* Rise of the Factions */
+nav{margin-top:5.8vh;gap:.85vh}
+.landing button{height:clamp(37px,6.1vh,72px)}
+.arenaGrid,.creator{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.arenaGrid section{min-width:0;padding:22px;border:1px solid #345466;background:#0a192c}
+hr{border:0;border-top:1px solid #30465e;margin:22px 0}
+.matchTop,.matchKeys,.matchInfo,.matchLeave,.matchTrade{position:absolute;top:16px;left:16px;padding:12px 18px;border-left:2px solid var(--c);background:var(--glass);font:bold 14px monospace}
+.matchTop,.matchKeys{left:50%;transform:translateX(-50%);color:var(--c);text-align:center}
+.matchInfo{max-width:24%}.matchLeave{right:16px;left:auto;padding:0}
+.matchKeys{top:auto;bottom:18px;color:var(--w)}
+.matchTrade{display:flex;gap:5px;bottom:70px;top:auto;flex-direction:column;padding:0}
+.matchTrade:empty{display:none}
+@media(max-width:760px){.arenaGrid,.creator{grid-template-columns:1fr}.matchTop,.matchKeys,.matchInfo{font-size:11px;padding:6px}.matchTop{max-width:40%}}
+@media(max-height:550px){.landing button{height:7vh}nav{margin-top:2vh}.landing{width:min(43vw,75vh)}}

@@ -1,15 +1,22 @@
 {
   "name": "neon-genesis",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.js",
     "test": "node --test --test-isolation=none tests/*.test.js",
     "build": "npx --yes esbuild@0.27.7 src/main.js --bundle --outfile=game.js && node pack.js",
-    "pack": "node pack.js"
+    "pack": "node pack.js",
+    "online": "node online.js",
+    "dev": "node server.js 3001",
+    "bench": "node tests/benchmark.js",
+    "offline": "npm run build"
   },
   "devDependencies": {
     "happy-dom": "21.0.4"
+  },
+  "dependencies": {
+    "ws": "8.21.3"
   }
 }
