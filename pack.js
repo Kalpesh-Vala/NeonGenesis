@@ -1,0 +1,16 @@
+// Create a portable, offline edition from the same bundle used by index.html.
+import {readFileSync,writeFileSync} from 'node:fs'
+const read=file=>readFileSync(file,'utf8')
+const asset=(file,type)=>'data:'+type+';base64,'+readFileSync('assets/'+file).toString('base64')
+const css=read('style.css')
+ .replace('assets/frontier.png',()=>asset('frontier.png','image/png'))
+ .replace('assets/geist.woff2',()=>asset('geist.woff2','font/woff2'))
+const js=read('game.js')
+if(/<\/script/i.test(js))throw Error('Bundle contains an HTML closing tag')
+const html=read('index.html')
+ .replace(/<link rel="preload".*?>/,'')
+ .replaceAll('assets/mark.svg',()=>asset('mark.svg','image/svg+xml'))
+ .replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+css+'</style>')
+ .replace('<script src="game.js"></script>',()=>'<script>'+js+'</script>')
+ .replace('</body>',()=>'<!--\n'+read('assets/geist-LICENSE').replace(/--/g,'—')+'\n-->\n</body>')
+writeFileSync('NeonGenesis.html',html)

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEON GENESIS — The Last Frontier</title>
+<link rel="icon" href="assets/mark.svg">
+<link rel="preload" href="assets/frontier.png" as="image">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="world" aria-label="The Frontier"></canvas>
+<main id="home">
+  <div class="sky"></div><div class="veil"></div><div class="rain"></div>
+  <div class="utility" id="utility"></div>
+  <div class="landing">
+    <h1><img src="assets/mark.svg" alt="Neon Genesis"><span>The Last Frontier</span></h1>
+    <nav id="menu" aria-label="Main menu"></nav>
+  </div>
+  <footer><div><i class="signal"></i> System online <b>/</b> <span>V.1.0.0</span></div><div><kbd>↑</kbd><kbd>↓</kbd> Navigate <kbd>↵</kbd> Select</div></footer>
+</main>
+<section id="hud" hidden></section>
+<div id="overlay" hidden></div>
+<div id="toast" role="status"></div>
+<script src="game.js"></script>
+</body></html>
