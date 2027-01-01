@@ -1,0 +1,19 @@
+name: Arena health check
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: ${{ vars.ARENA_HEALTH_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request arena health
+        env:
+          HEALTH_URL: ${{ vars.ARENA_HEALTH_URL }}
+        run: |
+          curl --proto '=https' --fail --silent --show-error --output /dev/null --max-time 90 "$HEALTH_URL"

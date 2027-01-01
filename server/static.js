@@ -10,6 +10,11 @@ const types = {
 };
 export const staticServer = () => createServer(async (req, res) => {
   const file = req.url.split('?')[0].replace(/^\/$/, '/index.html');
+  if (file === "/healthz" && req.method === "GET") {
+    res.writeHead(204, { "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
   try {
     if (!/^\/(index\.html|game\.js|style\.css|(?:src|assets)\/[\w.-]+)$/.test(file)) throw Error();
     const data = await readFile(new URL('..' + file, import.meta.url));
