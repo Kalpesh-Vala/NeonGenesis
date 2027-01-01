@@ -3,6 +3,7 @@ import { drawArena } from './render.js';
 const $ = id => document.getElementById(id);
 export const safe = str => String(str).replace(/[<>&"']/g, s => '&#' + s.charCodeAt(0) + ';');
 const button = (id, t, style = '') => `<button class="btn ${style}" data-act="net:${id}">${t}</button>`;
+const arenaConfig = () => document.querySelector('meta[name="arena-url"]');
 const options = () => `<label class="row">Rules<select id="rules">${Object.entries(modes).map(([id, [name]]) => `<option value="${id}">${name}</option>`).join('')}</select></label>
 <label class="row">Arena<select id="arenaMap">${arenas.map((n, k) => `<option value="${k}">${n}</option>`).join('')}</select></label>
 <label class="row">Friendly fire<input id="friendly" type="checkbox"></label>`;
@@ -61,10 +62,10 @@ export class ArenaClient {
     } catch {}
     this.show('Arena network', `<div class="arenaGrid"><section><span class="label">01 / Offline practice</span><p>Practice the same rules against labeled AI. Cooperative defense is a solo challenge here.</p>${options()}
     <div class="actions">${button('practice', 'Launch practice', 'primary')}</div></section>
-    <section><span class="label">02 / Online</span><p>Launch the multiplayer server and open the game at its address. Use a separate browser profile for each guest.</p>
+    <section><span class="label">02 / Online</span><p>Connect with a call sign. Use a separate browser profile for each guest.</p>
     <label class="row">Call sign<input id="call" maxlength="18" value="${safe(get(nameKey, 'Pilot'))}"></label>
     <div class="actions">${button('connect', 'Connect to server', 'primary')}</div>
-    <p id="connection">${window.location.protocol === 'file:' ? 'Offline file · open the server URL to connect.' : 'Uses this site’s /arena WebSocket endpoint.'}</p></section></div>
+    <p id="connection">${window.location.protocol === 'file:' ? 'Offline file · open the server URL to connect.' : arenaConfig()?.content === '' ? 'Online arena is awaiting server setup. Offline practice is available.' : 'Ready to connect to the arena server.'}</p></section></div>
     <hr><h3>Practice history</h3>${history(this.history.slice(0, 6))}`);
   }
   stop() {
@@ -94,11 +95,15 @@ export class ArenaClient {
       this.notify('Start npm run online and open the server URL');
       return;
     }
+    if (arenaConfig()?.content === '') {
+      this.notify('Online arena is awaiting server setup');
+      return;
+    }
     if (this.socket?.readyState < 2) return;
     if ($('call')) set(nameKey, $('call').value);
     const status = $('connection');
     if (status) status.textContent = 'Connecting…';
-    const socket = this.socket = new WebSocket((window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/arena');
+    const socket = this.socket = new WebSocket(arenaConfig()?.content || (window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/arena');
     this.openTimer = setTimeout(() => {
       if (socket.readyState === 0) socket.close();
     }, 5000);
@@ -121,7 +126,7 @@ export class ArenaClient {
       } else {
         this.online = false;
         this.state = this.room = null;
-        this.show('Connection unavailable', '<p>Check that you opened the multiplayer server URL. Static hosts and the offline file support practice only.</p>' + button('exit', 'Return to title'));
+        this.show('Connection unavailable', '<p>The arena server could not be reached. Check your connection and try again.</p>' + button('exit', 'Return to title'));
       }
     };
   }

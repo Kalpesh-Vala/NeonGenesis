@@ -25,7 +25,13 @@ npm run online
 
 **LAN.** Start one online server. Other devices open `http://HOST-LAN-IP:3002` with the host's LAN address. Permit inbound traffic for that port on the trusted private network. The browser derives the WebSocket URL from the page address.
 
-**Public hosting.** Deploy the project on a persistent Node host, install with `npm ci --omit=dev` when using the committed build, and start `npm run online`. Set `PORT` and point `NEON_DB` to a writable persistent SQLite path. Route HTTPS to that process and pass WebSocket upgrades on `/arena` through the reverse proxy. Use one process per server. Rooms are in memory and restart with the process. Back up the database including WAL data or stop the service before copying. Limit external traffic at the proxy. Test two different devices before inviting players. Static hosting supports the offline modes only. Public deployment and capacity have not been verified here.
+### Deploy the multiplayer branch
+
+1. In Render, create a Blueprint from main using render.yaml. This provisions one paid Starter web service and a persistent disk for player profiles. Restarting the service ends active matches.
+2. For the Vercel Production environment, set ARENA_URL to **wss://YOUR-RENDER-HOST.onrender.com/arena**, using the actual public hostname Render assigned. Use the repository root (.) and the Other framework preset. The build and output settings are in vercel.json.
+3. Redeploy main after setting ARENA_URL. Open the deployment in two browser profiles, connect under Arena network, create a room in one and join from the other. If ARENA_URL is unset, the campaign and practice modes remain available.
+
+**Public hosting.** Deploy the project on a persistent Node host, install with `npm ci --omit=dev` when using the committed build, and start `npm run online`. Set `PORT` and point `NEON_DB` to a writable persistent SQLite path. Route HTTPS to that process and pass WebSocket upgrades on `/arena` through the reverse proxy. Use one process per server. Rooms are in memory and restart with the process. Back up the database including WAL data or stop the service before copying. Limit external traffic at the proxy. Test two different devices before inviting players. A static frontend can connect to a separately hosted arena server. Public deployment and capacity have not been verified here.
 
 The host advances matches at 25 Hz and accepts bounded movement, aim, action flags and transfer requests. It calculates damage, inventory, collisions and results. Snapshots omit unchanged fields, cull distant shots and loot, and refresh fully once per second. Clients predict local movement, reconcile acknowledged inputs and interpolate remote players. SQLite stores hashed guest credentials, match history and XP. Deleting browser data loses the guest token. There is no password or account recovery service.
 

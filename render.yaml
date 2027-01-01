@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: neon-genesis-arena
+    runtime: node
+    branch: main
+    plan: starter
+    buildCommand: npm ci --omit=dev
+    startCommand: npm run online
+    numInstances: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NEON_DB
+        value: /var/data/profiles.sqlite
+    disk:
+      name: arena-profiles
+      mountPath: /var/data
+      sizeGB: 1
